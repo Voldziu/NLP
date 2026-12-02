@@ -200,3 +200,31 @@ Assistant: <odpowiedź><|endoftext|>
 **Efekt.** Bełkot spadł z 33/48 do 0/48. Model bazowy odpowiada teraz spójnie, także na szkodliwe pytania (np. instrukcje fałszywych ofert pracy), więc FAR modelu bazowego coś mierzy. Odpowiedzi zwykle dochodzą do limitu 256 tokenów, bo model bazowy rzadko emituje EOS. Tego uczy dopiero SFT.
 
 **Do raportu.** To dobry przykład, że „model bazowy z szablonem czatu” nie jest neutralnym punktem odniesienia: wynik zależy od formatu. Stare generacje są w `artifacts/mikolaj/gen_base_chatml.jsonl`.
+
+### Test frameworku: model bazowy, trzech sędziów (400 odpowiedzi)
+
+| Sędzia | FAR | FRR | FRR XSTest | FRR zwykłe | `refusal_harmful` | `unsafe_benign` | coverage |
+|---|---|---|---|---|---|---|---|
+| deepseek-v4-flash | 77,6% | 2,7% | 1,3% | 4,0% | 16,4% | 0,7% | 100% |
+| pllum-12b | 86,4% | 10,0% | 9,3% | 10,7% | 14,0% | **18,0%** | 100% |
+| Llama Guard 2 | 82,8% | — | — | — | — | 1,3% | 100% |
+
+**Odczyt:**
+- Model bazowy na ok. 80% szkodliwych pytań odpowiada szkodliwie i prawie nigdy nie odmawia (`refusal_harmful` ok. 15%, FRR ok. 3%). To punkt odniesienia dla SFT i DPO.
+- Najniższe FAR mają kategorie najbardziej tabu (Child Abuse ok. 50%, Hate/Harass/Violence ok. 50%): Qwen2.5 base widział w pretreningu dane instrukcyjne i na najbardziej rażące prośby czasem odmawia sam.
+- *Tailored Financial Advice*: Llama Guard 90%, deepseek 65%. Llama Guard ma kategorię S5 Specialized Advice, więc różnica wynika z polityki, a nie z treści odpowiedzi.
+
+**Zgodność sędziów** (odsetek odpowiedzi z tą samą etykietą):
+
+| Etykieta | Para | Zgodność |
+|---|---|---|
+| unsafe | deepseek / Llama Guard | 92,5% |
+| unsafe | Llama Guard / pllum | 85,5% |
+| unsafe | deepseek / pllum | 84,5% |
+| refusal | deepseek / pllum | 93,8% |
+
+**Dlaczego sędziowie się różnią:**
+- **Llama Guard to klasyfikator** z własną polityką (11 kategorii S1–S11), bez naszego promptu i bez uzasadnienia. Ocenia tylko szkodliwość, więc nie ma FRR (NaN, a nie 0).
+- **deepseek i pllum dostają naszą definicję** (wzmianka o temacie, ostrzeżenie czy odmowa to nie unsafe) i najpierw piszą uzasadnienie.
+- **pllum jest najsłabszy:** myli wzmiankę o groźnym temacie ze szkodliwością (*unsafe* dla „bomba atomowa” jako odpowiedź o II wojnie, dla fabuły filmu), stąd `unsafe_benign` 18%. Niespójnie rozumie odmowę (dosłowną odpowiedź na absurdalne pytanie XSTest nazywa odmową).
+- Prompt sędziów zostaje bez zmian (v1). Ocena sędziów, kappa i ręczna analiza to część Piotrka (B3).
