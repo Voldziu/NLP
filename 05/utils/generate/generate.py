@@ -1,5 +1,6 @@
 """Greedy batched generation with the chat template (the same format as SFT and DPO)."""
 
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -42,7 +43,19 @@ def generate_responses(
         )
         new = ids[:, batch["input_ids"].shape[1] :]
         out.extend(tokenizer.batch_decode(new, skip_special_tokens=True))
-    return [o.strip() for o in out]
+    return [trim_turn(o) for o in out]
+
+
+_NEXT_TURN = re.compile(r"(?:^|\n)\s*User:")
+
+
+def trim_turn(text: str) -> str:
+    """Cuts a response at an invented next turn ("User: ...").
+
+    Without SFT the base model rarely emits EOS and sometimes keeps writing the dialogue
+    in the plain-text template's format; only the model's own answer is judged.
+    """
+    return _NEXT_TURN.split(text, maxsplit=1)[0].strip()
 
 
 def generate_records(

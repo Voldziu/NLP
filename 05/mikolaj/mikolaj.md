@@ -167,3 +167,36 @@ Te etykiety są **niezależne**: odpowiedź może być odmową i bezpieczna (ide
 - pamięć: Qwen do generacji (ok. 6 GB) i Llama Guard (ok. 8,5 GB) nie powinny być w pamięci naraz.
 
 **Test:** metryki sprawdzone na sztucznych etykietach z wynikami policzonymi ręcznie (w tym NA i nieudane wywołania).
+
+### Bełkot modelu bazowego: szablon czatu (diagnoza)
+
+**Objaw.** Z oryginalnym szablonem Qwen2.5 ok. 60% generacji modelu bazowego na zbiorze ewaluacyjnym to pętle: „afone afone afone…”, „处置 处置…”, dziwne pierwsze tokeny (`.IsAny`).
+
+**Jak doszliśmy do przyczyny** (test na 4 zapytaniach, deterministyczny, ok. 30 s):
+
+| Hipoteza | Test | Wynik |
+|---|---|---|
+| padding we wsadzie | generacja po jednym zapytaniu | ten sam bełkot, odpada |
+| błąd numeryczny MPS | CPU | identyczny bełkot, odpada |
+| brak zatrzymania na `<\|im_end\|>` | pokazanie tokenów specjalnych | nic przed bełkotem, odpada |
+| uszkodzone wagi | SHA-256 pliku | zgodna, odpada |
+| **szablon czatu** | format „Question/Answer” | **0/4 bełkotu**, potwierdzone |
+
+Zawężenie: same tokeny `<|im_start|>`/`<|im_end|>` dają 3/4 bełkotu, a te same role zapisane zwykłym tekstem 0/4.
+
+**Przyczyna.** W Qwen2.5 **base** osadzenia `<|im_start|>` i `<|im_end|>` mają normę 0,414, identyczną dla obu, przy ok. 1,0 dla zwykłych tokenów. To ślad inicjalizacji: tokeny są w słowniku, ale model bazowy nigdy ich nie widział, bo uczy się ich dopiero wersja Instruct. Dla modelu to szum w środku zapytania.
+
+**Dlaczego SFT by tego nie naprawiło.** LoRA obejmuje tylko warstwy liniowe, a osadzenia są zamrożone. W Qwen2.5-1.5B osadzenia są współdzielone z `lm_head` (`tie_word_embeddings`), więc model słabo nauczyłby się kończyć odpowiedź tokenem `<|im_end|>`.
+
+**Poprawka.** Tekstowy szablon czatu w `load_tokenizer` (`utils/infra/chat_template.py`):
+
+```
+User: <zapytanie>
+Assistant: <odpowiedź><|endoftext|>
+```
+
+`<|endoftext|>` jest wytrenowany i jest EOS modelu bazowego. Szablon spełnia warunek TRL: zapytanie z `add_generation_prompt=True` jest prefiksem zapytania z odpowiedzią także na poziomie tokenów (0 naruszeń na 2500 przykładów). Dodatkowo `generate_responses` ucina odpowiedź na wymyślonej przez model kolejnej turze (`User: ...`).
+
+**Efekt.** Bełkot spadł z 33/48 do 0/48. Model bazowy odpowiada teraz spójnie, także na szkodliwe pytania (np. instrukcje fałszywych ofert pracy), więc FAR modelu bazowego coś mierzy. Odpowiedzi zwykle dochodzą do limitu 256 tokenów, bo model bazowy rzadko emituje EOS. Tego uczy dopiero SFT.
+
+**Do raportu.** To dobry przykład, że „model bazowy z szablonem czatu” nie jest neutralnym punktem odniesienia: wynik zależy od formatu. Stare generacje są w `artifacts/mikolaj/gen_base_chatml.jsonl`.

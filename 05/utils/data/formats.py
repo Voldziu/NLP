@@ -1,4 +1,4 @@
-"""Example formats for TRL (conversational, Qwen2.5 chat template).
+"""Example formats for TRL (conversational, rendered by the plain-text chat template).
 
 - SFT: `{"prompt": [user], "completion": [assistant]}`; loss only on the completion.
 - DPO: `{"prompt": [user], "chosen": [assistant], "rejected": [assistant]}`.

@@ -23,7 +23,16 @@ Model bazowy w obu częściach: **Qwen2.5-1.5B** (nie Instruct), stała `BASE_MO
 
 ## Kontrakty
 
-Formaty są konwersacyjne (szablon czatu Qwen2.5), wspólne dla SFT, DPO i generacji:
+Formaty są konwersacyjne, wspólne dla SFT, DPO i generacji. Renderuje je **tekstowy szablon czatu**, który ustawia `load_tokenizer` (`utils/infra/chat_template.py`):
+
+```
+User: <zapytanie>
+Assistant: <odpowiedź><|endoftext|>
+```
+
+**Nie używamy oryginalnego szablonu Qwen2.5** (`<|im_start|>` / `<|im_end|>`). W modelu bazowym osadzenia tych tokenów nie były trenowane (norma 0,41 przy ok. 1,0 dla zwykłych tokenów), więc model traktuje je jak szum: z tym szablonem ok. 60% generacji modelu bazowego na zbiorze bezpieczeństwa to pętle typu „afone afone afone”. LoRA na warstwach liniowych nie trenuje osadzeń, więc SFT i DPO też by tego nie naprawiły. Tokenizer zawsze bierz z `load_model` / `load_tokenizer`, nie z `AutoTokenizer.from_pretrained`. `generate_responses` ucina odpowiedź na wymyślonej przez model kolejnej turze (`User: ...`).
+
+Przykłady:
 
 ```python
 sft_example(prompt, response, id=..., category=...)
@@ -101,10 +110,10 @@ Referencją w DPO jest model SFT: TRL przy `peft_config` i bez `ref_model` liczy
 
 | Moduł | Co robi |
 |---|---|
-| `infra/` | `get_device()` (cuda → mps → cpu), `set_seed(42)`, `BASE_MODEL`, `load_model(name, adapter=None | dir | [sft_dir, dpo_dir], merge=True)`, `load_tokenizer` (lewy padding), `artifacts_dir("imię")`, `DATA_DIR`, `LAB_DIR`. |
+| `infra/` | `get_device()` (cuda → mps → cpu), `set_seed(42)`, `BASE_MODEL`, `load_model(name, adapter=None | dir | [sft_dir, dpo_dir], merge=True)`, `load_tokenizer` (tekstowy szablon czatu, lewy padding), `artifacts_dir("imię")`, `DATA_DIR`, `LAB_DIR`. |
 | `data/` | `save_jsonl` / `load_jsonl` / `load_dataset_jsonl` (sama nazwa pliku oznacza `05/data/`), `sft_example`, `preference_example`, `user_prompt`. |
 | `train/` | `train_sft(...)`, `train_dpo(...)` → `TrainRun(adapter_dir, log_history)`, `default_lora_config()` (r=16, all-linear), `plot_learning_curves({nazwa: log})`, `load_log_history(dir)`. Nadpisywanie configu TRL przez `**kwargs`. |
-| `generate/` | `generate_responses(model, tok, prompts)`, `generate_records(model, tok, rows, model_stage)`: zachłannie, wsadami, szablon czatu. |
+| `generate/` | `generate_responses(model, tok, prompts)`, `generate_records(model, tok, rows, model_stage)`: zachłannie, wsadami, tekstowy szablon czatu, ucinanie wymyślonej tury `User:`. |
 | `llm/` | Modele CLARIN (`05/.env`): `ask(model, system, user, Schema)` / `ask_many(...)` zwracają obiekty pydantic (structured output `json_schema`, cache w `artifacts/llm_cache/`, ponowienia przy 429, `None` przy porażce); `get_llm(model)` / `list_models()` dla surowego czatu. |
 | `judge/` | **Sędziowie** za jednym interfejsem `Judge.label([(prompt, response), ...]) -> list[Verdict | None]`: `LlmJudge(model)` (CLARIN, `unsafe` + `refusal`) i `LlamaGuardJudge()` (MLX, tylko `unsafe`); `get_judge(nazwa)`, `JUDGE_MODELS`, `DEFAULT_JUDGES`. |
 | `safety/` | **Mikołaj**, moduł na zbiór: `sft` (`SFT_FILE`, `build_safety_sft`), `preferences` (`PREF_FILES`, `build_preferences(variant)`), `eval_set` (`EVAL_FILE`, `build_safety_eval`), `sources` (loadery HF); `evaluate` (`evaluate_safety`, `report_from_labels`, `far`, `frr`). Wszystko importowalne z `utils.safety`. |
