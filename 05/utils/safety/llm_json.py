@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from tqdm.auto import tqdm
 
 from ..infra import artifacts_dir
-from ..judge import get_llm
+from ..llm import get_llm
 
 _JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
