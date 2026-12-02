@@ -1,4 +1,4 @@
-"""Generacja zachłanna wsadami, z szablonem czatu (ten sam format co SFT i DPO)."""
+"""Greedy batched generation with the chat template (the same format as SFT and DPO)."""
 
 from collections.abc import Sequence
 from typing import Any
@@ -19,18 +19,18 @@ def generate_responses(
     max_new_tokens: int = 256,
     batch_size: int = 8,
 ) -> list[str]:
-    """Odpowiedzi modelu na zapytania (dekodowanie zachłanne, bez tokenów specjalnych).
+    """Model responses to prompts (greedy decoding, special tokens stripped).
 
-    Domyślne `max_new_tokens`: 256 dla bezpieczeństwa, 512 dla matematyki (podaj jawnie).
-    Tokenizer musi mieć lewy padding (`load_tokenizer` to ustawia).
+    Default `max_new_tokens`: 256 for safety; pass 512 explicitly for math.
+    The tokenizer must pad on the left (`load_tokenizer` sets that).
     """
-    assert tokenizer.padding_side == "left", "generacja wsadowa wymaga lewego paddingu"
+    assert tokenizer.padding_side == "left", "batched generation needs left padding"
     texts = [
         tokenizer.apply_chat_template(user_prompt(p), tokenize=False, add_generation_prompt=True)
         for p in prompts
     ]
     out: list[str] = []
-    for i in tqdm(range(0, len(texts), batch_size), desc="generacja"):
+    for i in tqdm(range(0, len(texts), batch_size), desc="generate"):
         batch = tokenizer(
             texts[i : i + batch_size], return_tensors="pt", padding=True, add_special_tokens=False
         ).to(model.device)
@@ -54,10 +54,10 @@ def generate_records(
     prompt_key: str = "prompt",
     **kwargs: Any,
 ) -> list[dict[str, Any]]:
-    """Dopisuje do każdego wiersza `response` i `model_stage` (reszta pól zostaje).
+    """Adds `response` and `model_stage` to every row (the other fields stay).
 
-    Dla zbioru `safety_eval.jsonl` wynik spełnia kontrakt generacji z README
-    (`id`, `prompt`, `kind`, `category`, `response`, `model_stage`); zapis: `save_jsonl`.
+    On `safety_eval.jsonl` the result follows the README generations contract
+    (`id`, `prompt`, `kind`, `category`, `response`, `model_stage`); save with `save_jsonl`.
     """
     responses = generate_responses(model, tokenizer, [r[prompt_key] for r in rows], **kwargs)
     return [

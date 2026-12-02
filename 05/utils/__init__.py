@@ -1,9 +1,10 @@
-"""Wspólny kod do zadania 5.
+"""Shared code for lab 5.
 
-- `utils.infra`: urządzenie, ziarno, ścieżki, ładowanie Qwen2.5 (z adapterem LoRA lub bez).
-- `utils.data`: JSONL (`05/data/`) i formaty przykładów dla TRL (SFT, pary preferencji).
-- `utils.train`: SFT i DPO z adapterami LoRA (TRL), logi i krzywe uczenia.
-- `utils.generate`: generacja zachłanna wsadami (szablon czatu) i zapis generacji.
-- `utils.judge`: sędziowie z CLARIN i Llama Guard 2 (MLX, lokalnie na Macu).
-- `utils.safety`: dane B i framework oceny bezpieczeństwa (Mikołaj); Piotrek importuje.
+- `utils.infra`: device, seed, paths, loading Qwen2.5 (with or without LoRA adapters).
+- `utils.data`: JSONL (`05/data/`) and TRL example formats (SFT, preference pairs).
+- `utils.train`: SFT and DPO with LoRA adapters (TRL), logs and learning curves.
+- `utils.generate`: greedy batched generation with the chat template.
+- `utils.llm`: CLARIN chat clients and typed (structured) answers with a cache.
+- `utils.judge`: judges (CLARIN LLMs and Llama Guard 2 via MLX on a Mac).
+- `utils.safety`: part-B datasets and the safety evaluation (owner: Mikołaj).
 """

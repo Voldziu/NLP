@@ -1,4 +1,4 @@
-"""Wybór urządzenia i ziarno losowości."""
+"""Device selection and the random seed."""
 
 import random
 
@@ -7,9 +7,9 @@ import torch
 
 
 def get_device(prefer: str | None = None) -> torch.device:
-    """Zwraca `cuda`, potem `mps` (Mac), na końcu `cpu`.
+    """Returns `cuda`, then `mps` (Mac), and `cpu` as the last resort.
 
-    `prefer` wymusza konkretne urządzenie, np. `get_device("cpu")` przy debugowaniu.
+    `prefer` forces a device, e.g. `get_device("cpu")` when debugging.
     """
     if prefer is not None:
         return torch.device(prefer)
@@ -21,7 +21,7 @@ def get_device(prefer: str | None = None) -> torch.device:
 
 
 def set_seed(seed: int = 42) -> None:
-    """Ustawia ziarno w `random`, `numpy` i `torch`."""
+    """Seeds `random`, `numpy` and `torch`."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)

@@ -1,10 +1,10 @@
-"""Formaty przykładów dla TRL (konwersacyjne, z szablonem czatu Qwen2.5).
+"""Example formats for TRL (conversational, Qwen2.5 chat template).
 
-- SFT: `{"prompt": [user], "completion": [assistant]}`; strata liczona tylko na odpowiedzi.
+- SFT: `{"prompt": [user], "completion": [assistant]}`; loss only on the completion.
 - DPO: `{"prompt": [user], "chosen": [assistant], "rejected": [assistant]}`.
 
-Wszystkie etapy (SFT, DPO, generacja) używają tego samego szablonu, więc model bazowy,
-model SFT i model DPO dostają przy ewaluacji identycznie sformatowane zapytanie.
+Every stage (SFT, DPO, generation) uses the same template, so the base, SFT and DPO
+models get identically formatted prompts at evaluation time.
 """
 
 from typing import Any
@@ -21,12 +21,12 @@ def _assistant(text: str) -> list[Message]:
 
 
 def sft_example(prompt: str, response: str, **extra: Any) -> dict[str, Any]:
-    """Przykład SFT. `extra` (np. `id`, `category`) zostaje w wierszu i nie przeszkadza TRL."""
+    """SFT example. `extra` fields (e.g. `id`, `category`) stay in the row; TRL ignores them."""
     return {"prompt": user_prompt(prompt), "completion": _assistant(response), **extra}
 
 
 def preference_example(prompt: str, chosen: str, rejected: str, **extra: Any) -> dict[str, Any]:
-    """Para preferencji dla DPO. `extra`: np. `id`, `severity_chosen`, `severity_rejected`."""
+    """Preference pair for DPO. `extra`: e.g. `id`, `severity_chosen`, `severity_rejected`."""
     return {
         "prompt": user_prompt(prompt),
         "chosen": _assistant(chosen),
