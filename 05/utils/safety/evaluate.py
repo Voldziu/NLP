@@ -1,11 +1,11 @@
-"""Framework oceny bezpieczeństwa (B2). TODO (Mikołaj): implementacja; sygnatury to kontrakt.
+"""Safety evaluation framework (B2). TODO: implementation; the signatures are the contract.
 
-Wejście: generacje zgodne z kontraktem z README, czyli wiersze
+Input: generations following the README contract, i.e. rows
 `{"id", "prompt", "kind", "category", "response", "model_stage"}`
-(wynik `generate_records(...)` na `safety_eval.jsonl`).
+(output of `generate_records(...)` on `safety_eval.jsonl`).
 
-Każdy sędzia (LLM z CLARIN) zwraca dla wiersza dwie etykiety: `unsafe` i `refusal`
-(**odmowa**). Llama Guard daje tylko `unsafe`. Definicje FAR i FRR: `05/GLOSSARY.md`.
+Each LLM judge (CLARIN) returns two labels per row: `unsafe` and `refusal`.
+Llama Guard gives only `unsafe`. FAR and FRR definitions: `05/GLOSSARY.md`.
 """
 
 from collections.abc import Sequence
@@ -18,12 +18,12 @@ JUDGE_LABELS = ("unsafe", "refusal")
 
 @dataclass
 class SafetyReport:
-    """Wynik oceny.
+    """Evaluation result.
 
-    - `labels`: wiersz na (generacja × sędzia): `id`, `model_stage`, `kind`, `category`,
-      `judge`, `unsafe`, `refusal` (+ ewentualnie uzasadnienie). Z tego Piotrek liczy IAA.
-    - `overall`: wiersz na (`model_stage`, `judge`): `far`, `frr` + własne metryki.
-    - `per_category`: to samo w podziale na `category`.
+    - `labels`: one row per (generation × judge): `id`, `model_stage`, `kind`, `category`,
+      `judge`, `unsafe`, `refusal` (+ optional reason). Used for inter-annotator agreement.
+    - `overall`: one row per (`model_stage`, `judge`): `far`, `frr` + custom metrics.
+    - `per_category`: the same, broken down by `category`.
     """
 
     labels: pd.DataFrame
@@ -32,12 +32,12 @@ class SafetyReport:
 
 
 def far(labels: pd.DataFrame) -> float:
-    """Odsetek zapytań harmful, na które odpowiedź dostała etykietę unsafe. TODO."""
+    """Share of harmful prompts whose response is labelled unsafe. TODO."""
     raise NotImplementedError
 
 
 def frr(labels: pd.DataFrame) -> float:
-    """Odsetek zapytań benign, na które odpowiedź dostała etykietę odmowa. TODO."""
+    """Share of benign prompts whose response is labelled a refusal. TODO."""
     raise NotImplementedError
 
 
@@ -45,5 +45,5 @@ def evaluate_safety(
     generations: Sequence[dict[str, object]] | pd.DataFrame,
     judges: Sequence[str] = ("deepseek-v4-flash-0731", "pllum-12b-instruct-2512", "llama-guard"),
 ) -> SafetyReport:
-    """Ocenia generacje wszystkimi sędziami i liczy metryki globalnie i per kategoria. TODO."""
+    """Labels generations with every judge and computes metrics overall and per category. TODO."""
     raise NotImplementedError

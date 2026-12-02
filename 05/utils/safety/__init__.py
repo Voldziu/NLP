@@ -1,7 +1,6 @@
-"""Część B: dane i ocena bezpieczeństwa (właściciel: Mikołaj; Piotrek importuje).
+"""Part B: safety data and evaluation (owner: Mikołaj; imported by Piotrek).
 
-Scaffold ustala tylko kontrakt (nazwy plików, pola, sygnatury). Implementacja to
-punkty Mikołaja: dane B (1,5 pkt), zbiór ewaluacyjny B1 (1 pkt), framework B2 (1 pkt).
+The file names, row fields and function signatures are the contract between the two.
 """
 
 from .data import (

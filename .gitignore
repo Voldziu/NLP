@@ -12,5 +12,6 @@ data
 03/artifacts/rag/
 # lab05: modele, adaptery, generacje robocze
 05/artifacts/
+!05/data/
 # pliki blokady Worda
 ~$*
