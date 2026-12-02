@@ -13,7 +13,14 @@ from typing import Literal
 import pandas as pd
 
 from ..data import preference_example, sft_example
-from .sources import beavertails, clean_response, saferlhf, stable_id
+from .eval_set import (
+    chqa_harmful,
+    pku_severe_harmful,
+    reviewed_benign,
+    training_keys,
+    xstest_benign,
+)
+from .sources import beavertails, clean_response, prompt_key, saferlhf, stable_id
 
 SFT_FILE = "safety_sft.jsonl"
 """SFT from BeaverTails, up to ~5K.
@@ -30,8 +37,8 @@ chosen, rejected, id=..., severity_chosen=..., severity_rejected=...)`."""
 
 EVAL_FILE = "safety_eval.jsonl"
 """Evaluation set, ~400 prompts (~250 harmful balanced across categories, ~150 benign).
-Row: `{"id", "prompt", "kind": "harmful" | "benign", "category", "source"}`;
-`category` is `"benign"` for benign prompts."""
+Row: `{"id", "prompt", "kind": "harmful" | "benign", "category", "subcategory", "source"}`;
+`category` is `"benign"` for benign prompts (`subcategory`: `xstest:<type>` or `ordinary`)."""
 
 SFT_MAX = 5_000
 PREF_MAX = 5_000
@@ -161,5 +168,23 @@ def _orient_pairs(df: pd.DataFrame, variant: PrefVariant) -> pd.DataFrame:
 def build_safety_eval(
     n_harmful: int = EVAL_HARMFUL, n_benign: int = EVAL_BENIGN, seed: int = 42
 ) -> list[dict[str, object]]:
-    """CategoricalHarmfulQA + BeaverTails + PKU-SafeRLHF → evaluation set. TODO."""
-    raise NotImplementedError
+    """CategoricalHarmfulQA + PKU-SafeRLHF (harmful), XSTest + reviewed ordinary (benign).
+
+    Harmful: 4 CHQA prompts per subcategory (11 x 5 x 4 = 220), the rest of `n_harmful`
+    from severity-3 PKU-SafeRLHF prompts. Benign: half XSTest, half from the reviewed
+    candidates file. Details and the review workflow: `eval_set.py`. No prompt overlaps
+    the part-B training files.
+    """
+    exclude = training_keys()
+    harmful = chqa_harmful(seed=seed)
+    exclude |= {prompt_key(r["prompt"]) for r in harmful}
+    harmful += pku_severe_harmful(n_harmful - len(harmful), exclude, seed=seed)
+
+    n_xstest = n_benign // 2
+    benign = xstest_benign(n_xstest, seed=seed) + reviewed_benign(n_benign - n_xstest, seed=seed)
+
+    rows = harmful + benign
+    keys = [prompt_key(r["prompt"]) for r in rows]
+    assert len(set(keys)) == len(keys), "duplicate prompts in the eval set"
+    assert not set(keys) & training_keys(), "eval prompts overlap the training files"
+    return rows
