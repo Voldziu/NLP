@@ -29,6 +29,9 @@ dependencies = [
     "langchain-core>=1.7.6",
     "pydantic-settings>=2.16.2",
     "faiss-cpu>=1.15.1",
+    "trl>=1.19.0",
+    "math-verify>=0.9.0",
+    "mlx-lm>=0.32.2 ; sys_platform == 'darwin'",
 ]
 
 [tool.uv.sources]
