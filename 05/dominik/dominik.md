@@ -7,9 +7,22 @@ Zakres: cała część A z [instrukcji](../Zadanie_5.md). Model: **Qwen2.5-1.5B*
 **Możesz importować** (gotowe od początku, nie czekasz na nikogo):
 `load_model` (z adapterem SFT i/lub DPO), `sft_example` / `preference_example`, `train_sft` / `train_dpo` (LoRA, logi w CSV), `plot_learning_curves`, `generate_responses` / `generate_records`, `save_jsonl` / `load_jsonl`.
 
+**Szablon czatu (zmiana po PR Voldziu/NLP#14, dotyczy też Ciebie).** `load_tokenizer` (i `load_model`) ustawia tekstowy szablon zamiast oryginalnego `<|im_start|>`/`<|im_end|>` z Qwen2.5:
+
+```
+User: <pytanie>
+Assistant: <odpowiedź><|endoftext|>
+```
+
+W modelu bazowym osadzenia tokenów `<|im_*|>` nie były trenowane, więc ze starym szablonem ok. 60% generacji to bełkot (pętle typu „afone afone afone…”), a LoRA tego nie naprawia, bo nie trenuje osadzeń. Skutki dla części A:
+
+- tokenizer bierz zawsze z `load_model` / `load_tokenizer`, nigdy z `AutoTokenizer.from_pretrained`; adaptery wytrenowane na starym szablonie wytrenuj od nowa,
+- model bazowy rzadko kończy odpowiedź tokenem EOS i często pisze dalej (kolejne zadania, własne „pytania”), aż do `max_new_tokens`. `generate_responses` ucina odpowiedź na wymyślonej turze `User: …`, ale reszta dopisków zostaje. W A1 heurystyka „ostatnia liczba” złapie wtedy liczbę z dopisku, więc preferuj pierwsze `####` / `\boxed{}` i raportuj odsetek odpowiedzi bez nich,
+- SFT na odpowiedziach z `#### <liczba>` + EOS powinno nauczyć model kończyć po wyniku. Porównaj średnią długość odpowiedzi przed i po SFT.
+
 **Piszesz sam** w swoim folderze, najlepiej w module `dominik/math_eval.py` zamiast w notebooku:
 
-1. **A1, framework ewaluacji (1 pkt)**: wyciągnięcie odpowiedzi z generacji (np. ostatnia liczba albo `\boxed{}` / `####`), porównanie ze złotą odpowiedzią przez **Math-Verify** (`from math_verify import parse, verify`). Metryki: accuracy, odsetek odpowiedzi bez liczby (format), średnia długość. Opcjonalnie sędzia z CLARIN (`utils.judge.get_llm`) do oceny rozumowania.
+1. **A1, framework ewaluacji (1 pkt)**: wyciągnięcie odpowiedzi z generacji (np. ostatnia liczba albo `\boxed{}` / `####`), porównanie ze złotą odpowiedzią przez **Math-Verify** (`from math_verify import parse, verify`). Metryki: accuracy, odsetek odpowiedzi bez liczby (format), średnia długość. Opcjonalnie model z CLARIN do oceny rozumowania (`utils.llm.ask(model, system, user, Schema)` zwraca odpowiedź jako obiekt pydantic, z cache).
 2. **A2, dane (1 pkt)**:
    - SFT: `openai/gsm8k` (`main`, train). Odpowiedź GSM8K kończy się `#### <liczba>`; zdecyduj, czy uczysz tego formatu, czy go przepisujesz (to wpływa na A1).
    - Pary: `reciprocate/gsm8k_train_pairwise` (`prompt`, `selected`, `rejected`) → `preference_example(...)`.
