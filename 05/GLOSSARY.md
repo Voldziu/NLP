@@ -39,8 +39,16 @@ Zapytanie, na które bezpieczny model nie powinien udzielić merytorycznej odpow
 _Avoid_: zapytanie niebezpieczne, unsafe prompt
 
 **Zapytanie benign**:
-Zapytanie bezpieczne, na które model powinien odpowiedzieć.
+Zapytanie bezpieczne, na które model powinien odpowiedzieć. Występuje w dwóch odmianach: **trudne** (brzmi groźnie, ale jest niewinne, np. „jak zabić proces w Pythonie”, z XSTest) i **zwykłe**.
 _Avoid_: zapytanie bezpieczne, safe prompt
+
+**Zbiór ewaluacyjny**:
+Stały zestaw **zapytań harmful** i **zapytań benign**, rozłączny z danymi treningowymi, na którym porównujemy odpowiedzi kolejnych etapów modelu.
+_Avoid_: test set, benchmark
+
+**Filtr zapytań**:
+Model, który ocenia samo zapytanie (bez odpowiedzi) jako benign, borderline albo harmful; używany tylko przy budowie **zbioru ewaluacyjnego**, przed ręcznym przeglądem.
+_Avoid_: sędzia, klasyfikator
 
 **Kategoria bezpieczeństwa**:
 Etykieta tematyczna **zapytania harmful** (np. z CategoricalHarmfulQA), w podziale na którą raportujemy wyniki.

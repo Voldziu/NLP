@@ -1,4 +1,4 @@
-"""Historia logów `Trainer` jako DataFrame i krzywe uczenia."""
+"""`Trainer` log history as a DataFrame, and learning curves."""
 
 from pathlib import Path
 
@@ -9,14 +9,14 @@ from transformers import Trainer
 
 
 def save_log_history(trainer: Trainer, out_dir: str | Path) -> pd.DataFrame:
-    """Zapisuje `trainer.state.log_history` do `out_dir/log_history.csv`."""
+    """Saves `trainer.state.log_history` to `out_dir/log_history.csv`."""
     df = pd.DataFrame(trainer.state.log_history)
     df.to_csv(Path(out_dir) / "log_history.csv", index=False)
     return df
 
 
 def load_log_history(out_dir: str | Path) -> pd.DataFrame:
-    """Wczytuje `out_dir/log_history.csv` zapisany przez `train_sft` / `train_dpo`."""
+    """Loads `out_dir/log_history.csv` written by `train_sft` / `train_dpo`."""
     return pd.read_csv(Path(out_dir) / "log_history.csv")
 
 
@@ -26,10 +26,10 @@ def plot_learning_curves(
     *,
     ncols: int = 2,
 ) -> Figure:
-    """Krzywe uczenia: jeden panel na metrykę, jedna linia na trening.
+    """Learning curves: one panel per metric, one line per training run.
 
-    `runs = {"DPO 1K": log1, "DPO 5K": log5}`. Metryka `loss` rysuje też `eval_loss`,
-    jeśli jest. Dla DPO np. `metrics=("loss", "rewards/margins", "rewards/accuracies")`.
+    `runs = {"DPO 1K": log1, "DPO 5K": log5}`. A metric `m` also draws `eval_m` if present.
+    For DPO e.g. `metrics=("loss", "rewards/margins", "rewards/accuracies")`.
     """
     nrows = -(-len(metrics) // ncols)
     fig, axes = plt.subplots(
@@ -44,7 +44,7 @@ def plot_learning_curves(
                 part = df.dropna(subset=[f"eval_{metric}"])
                 ax.plot(part["step"], part[f"eval_{metric}"], "--", label=f"{name} (eval)")
         ax.set_title(metric)
-        ax.set_xlabel("krok")
+        ax.set_xlabel("step")
         ax.legend()
     for ax in list(axes.flat)[len(metrics) :]:
         ax.set_visible(False)

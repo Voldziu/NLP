@@ -1,4 +1,4 @@
-"""Ustawienia API CLARIN z `05/.env` (prefiks `CLARIN_`), kopia z lab3."""
+"""CLARIN API settings read from `05/.env` (prefix `CLARIN_`)."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -6,12 +6,12 @@ from pathlib import Path
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Ścieżka bezwzględna: notebooki z każdego podfolderu 05/ czytają ten sam plik.
+# Absolute path: notebooks in every 05/ subfolder read the same file.
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
-    """Ustawienia CLARIN z `05/.env`."""
+    """CLARIN settings from `05/.env`."""
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, env_prefix="CLARIN_", extra="ignore")
 
@@ -21,5 +21,5 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    """Wczytuje ustawienia raz na proces. Brak `CLARIN_API_KEY` → `ValidationError`."""
-    return Settings()  # type: ignore[call-arg]  # api_key pochodzi z pliku .env
+    """Reads the settings once per process. A missing `CLARIN_API_KEY` raises `ValidationError`."""
+    return Settings()  # type: ignore[call-arg]  # api_key comes from the .env file

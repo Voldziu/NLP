@@ -1,7 +1,7 @@
-"""Ładowanie Qwen2.5 (model bazowy, opcjonalnie z adapterem LoRA).
+"""Loading Qwen2.5 (the base model, optionally with LoRA adapters).
 
-Modele bazowe Qwen2.5 mają w tokenizerze szablon czatu (ten sam co wersje Instruct),
-więc SFT, DPO i generacja używają formatu konwersacyjnego (`messages`).
+SFT, DPO and generation all use the conversational (`messages`) format, rendered by the
+plain-text chat template that `load_tokenizer` installs (`chat_template.py`).
 """
 
 from collections.abc import Sequence
@@ -16,22 +16,29 @@ from transformers import (
     PreTrainedTokenizerBase,
 )
 
+from .chat_template import PLAIN_CHAT_TEMPLATE
 from .device import get_device
 
 BASE_MODEL = "Qwen/Qwen2.5-1.5B"
-"""Model bazowy w obu częściach (nie wariant Instruct). ok. 3 GB w bf16, 6 GB w float32."""
+"""Base model of both parts (not the Instruct variant). ~3 GB in bf16, ~6 GB in float32."""
 
 
 def default_dtype(device: torch.device) -> torch.dtype:
-    """bf16 na CUDA (jeśli wspierane), w pozostałych przypadkach float32 (bezpieczniej na MPS)."""
+    """bf16 on CUDA when supported, float32 otherwise (safer on MPS)."""
     if device.type == "cuda" and torch.cuda.is_bf16_supported():
         return torch.bfloat16
     return torch.float32
 
 
 def load_tokenizer(name: str = BASE_MODEL) -> PreTrainedTokenizerBase:
-    """Tokenizer z `pad_token` i lewym paddingiem (wymagany przy generacji wsadowej)."""
+    """Tokenizer with the plain-text chat template, a `pad_token` and left padding.
+
+    The template replaces Qwen's `<|im_start|>`/`<|im_end|>` one, whose tokens the base
+    model never learned (see `chat_template.py`). Left padding is required by batched
+    generation.
+    """
     tokenizer = AutoTokenizer.from_pretrained(name)
+    tokenizer.chat_template = PLAIN_CHAT_TEMPLATE
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "left"
@@ -46,23 +53,21 @@ def load_model(
     device: torch.device | str | None = None,
     dtype: torch.dtype | None = None,
 ) -> tuple[PreTrainedModel, PreTrainedTokenizerBase]:
-    """Model + tokenizer, opcjonalnie z adapterem LoRA.
+    """Model + tokenizer, optionally with LoRA adapters, in eval mode on `device`.
 
-    - `load_model()`: model bazowy.
-    - `load_model(adapter=sft_dir)`: model SFT. Przy `merge=True` adapter jest scalany
-      z wagami, więc wynik jest zwykłym modelem: tak startujemy DPO (referencją DPO jest
-      wtedy model SFT) i tak generujemy.
-    - `load_model(adapter=[sft_dir, dpo_dir])`: model DPO (adaptery scalane po kolei).
-    - `merge=False` zostawia `PeftModel` (tylko z jednym adapterem).
-
-    Do treningu nie przenosimy modelu na urządzenie ręcznie: robi to `Trainer`.
+    - `load_model()`: the base model.
+    - `load_model(adapter=sft_dir)`: the SFT model. With `merge=True` the adapter is merged
+      into the weights, so the result is a plain model: DPO starts from it (its reference
+      is then the SFT model) and generation uses it.
+    - `load_model(adapter=[sft_dir, dpo_dir])`: the DPO model (adapters merged in order).
+    - `merge=False` keeps a `PeftModel` (one adapter only).
     """
     device = get_device() if device is None else torch.device(device)
     dtype = default_dtype(device) if dtype is None else dtype
     model = AutoModelForCausalLM.from_pretrained(name, dtype=dtype)
     adapters = [adapter] if isinstance(adapter, str | Path) else list(adapter or [])
     if not merge and len(adapters) > 1:
-        raise ValueError("merge=False działa tylko z jednym adapterem")
+        raise ValueError("merge=False works with a single adapter only")
     for path in adapters:
         model = PeftModel.from_pretrained(model, str(path))
         if merge:

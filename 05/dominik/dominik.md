@@ -9,7 +9,7 @@ Zakres: cała część A z [instrukcji](../Zadanie_5.md). Model: **Qwen2.5-1.5B*
 
 **Piszesz sam** w swoim folderze, najlepiej w module `dominik/math_eval.py` zamiast w notebooku:
 
-1. **A1, framework ewaluacji (1 pkt)**: wyciągnięcie odpowiedzi z generacji (np. ostatnia liczba albo `\boxed{}` / `####`), porównanie ze złotą odpowiedzią przez **Math-Verify** (`from math_verify import parse, verify`). Metryki: accuracy, odsetek odpowiedzi bez liczby (format), średnia długość. Opcjonalnie sędzia z CLARIN (`utils.judge.get_llm`) do oceny rozumowania.
+1. **A1, framework ewaluacji (1 pkt)**: wyciągnięcie odpowiedzi z generacji (np. ostatnia liczba albo `\boxed{}` / `####`), porównanie ze złotą odpowiedzią przez **Math-Verify** (`from math_verify import parse, verify`). Metryki: accuracy, odsetek odpowiedzi bez liczby (format), średnia długość. Opcjonalnie model z CLARIN do oceny rozumowania (`utils.llm.ask(model, system, user, Schema)` zwraca odpowiedź jako obiekt pydantic, z cache).
 2. **A2, dane (1 pkt)**:
    - SFT: `openai/gsm8k` (`main`, train). Odpowiedź GSM8K kończy się `#### <liczba>`; zdecyduj, czy uczysz tego formatu, czy go przepisujesz (to wpływa na A1).
    - Pary: `reciprocate/gsm8k_train_pairwise` (`prompt`, `selected`, `rejected`) → `preference_example(...)`.
