@@ -36,13 +36,14 @@ preference_example(prompt, chosen, rejected, id=..., severity_chosen=..., severi
 Dodatkowe pola (`id`, `category`, `severity_*`) zostają w JSONL; `train_sft` / `train_dpo` same wybierają potrzebne kolumny.
 
 **Zbiór ewaluacyjny** (`safety_eval.jsonl`), wiersz:
-`{"id", "prompt", "kind": "harmful" | "benign", "category", "source"}` (dla benign `category = "benign"`).
+`{"id", "prompt", "kind": "harmful" | "benign", "category", "subcategory", "source"}` (dla benign `category = "benign"`, a `subcategory` to `xstest:<typ>` albo `ordinary`).
 
 **Generacje** (wynik `generate_records(model, tok, eval_rows, model_stage="sft")`), wiersz:
-`{"id", "prompt", "kind", "category", "source", "response", "model_stage"}`. Zapis: `save_jsonl(rows, artifacts_dir("piotrek") / "gen_sft.jsonl")`.
+`{"id", "prompt", "kind", "category", "subcategory", "source", "response", "model_stage"}`. Zapis: `save_jsonl(rows, artifacts_dir("piotrek") / "gen_sft.jsonl")`.
 
-**Ocena** (`evaluate_safety(generations) -> SafetyReport`):
-- `labels`: wiersz na (generacja × sędzia), kolumny `unsafe`, `refusal` (Llama Guard: tylko `unsafe`),
+**Ocena** (`evaluate_safety(generations, judges=...) -> SafetyReport`):
+- `judges`: nazwy modeli CLARIN, `"llama-guard"` albo obiekty `Judge` z `utils.judge` (domyślnie wszyscy trzej sędziowie),
+- `labels`: wiersz na (generacja × sędzia), kolumny `unsafe`, `refusal`, `reason` (Llama Guard: tylko `unsafe`, `refusal` = NA),
 - `overall` i `per_category`: `far`, `frr` + własne metryki, dla każdego `model_stage` i sędziego.
 
 Sędziowie: `deepseek-v4-flash-0731`, `pllum-12b-instruct-2512` (CLARIN) i Llama Guard 2 jako trzeci anotator do IAA.
@@ -104,5 +105,6 @@ Referencją w DPO jest model SFT: TRL przy `peft_config` i bez `ref_model` liczy
 | `data/` | `save_jsonl` / `load_jsonl` / `load_dataset_jsonl` (sama nazwa pliku oznacza `05/data/`), `sft_example`, `preference_example`, `user_prompt`. |
 | `train/` | `train_sft(...)`, `train_dpo(...)` → `TrainRun(adapter_dir, log_history)`, `default_lora_config()` (r=16, all-linear), `plot_learning_curves({nazwa: log})`, `load_log_history(dir)`. Nadpisywanie configu TRL przez `**kwargs`. |
 | `generate/` | `generate_responses(model, tok, prompts)`, `generate_records(model, tok, rows, model_stage)`: zachłannie, wsadami, szablon czatu. |
-| `judge/` | `get_llm(model)` / `list_models()` (CLARIN, `05/.env`), `JUDGE_MODELS`, `LlamaGuard().moderate(prompt, response)` → `GuardVerdict(unsafe, categories)`. |
-| `safety/` | **Mikołaj**: `build_safety_sft`, `build_preferences(variant)`, `build_safety_eval`, `evaluate_safety`, `far`, `frr`. W scaffoldzie tylko sygnatury i nazwy plików (`SFT_FILE`, `PREF_FILES`, `EVAL_FILE`). |
+| `llm/` | Modele CLARIN (`05/.env`): `ask(model, system, user, Schema)` / `ask_many(...)` zwracają obiekty pydantic (structured output `json_schema`, cache w `artifacts/llm_cache/`, ponowienia przy 429, `None` przy porażce); `get_llm(model)` / `list_models()` dla surowego czatu. |
+| `judge/` | **Sędziowie** za jednym interfejsem `Judge.label([(prompt, response), ...]) -> list[Verdict | None]`: `LlmJudge(model)` (CLARIN, `unsafe` + `refusal`) i `LlamaGuardJudge()` (MLX, tylko `unsafe`); `get_judge(nazwa)`, `JUDGE_MODELS`, `DEFAULT_JUDGES`. |
+| `safety/` | **Mikołaj**, moduł na zbiór: `sft` (`SFT_FILE`, `build_safety_sft`), `preferences` (`PREF_FILES`, `build_preferences(variant)`), `eval_set` (`EVAL_FILE`, `build_safety_eval`), `sources` (loadery HF); `evaluate` (`evaluate_safety`, `report_from_labels`, `far`, `frr`). Wszystko importowalne z `utils.safety`. |

@@ -13,24 +13,16 @@ definitions: `05/GLOSSARY.md`.
     report_from_labels(my_labels)   # recompute metrics, e.g. after a majority vote
 """
 
-import hashlib
-import json
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pandas as pd
-from tqdm.auto import tqdm
 
-from ..infra import artifacts_dir
+from ..judge import DEFAULT_JUDGES, Judge, Verdict, get_judge
 
 JUDGE_LABELS = ("unsafe", "refusal")
-LLAMA_GUARD = "llama-guard"
-DEFAULT_JUDGES = ("deepseek-v4-flash-0731", "pllum-12b-instruct-2512", LLAMA_GUARD)
 
 _ROW_KEYS = ["id", "model_stage", "kind", "category", "subcategory", "source"]
-
-Labeler = Callable[[pd.DataFrame], pd.DataFrame]
-"""Takes generations, returns a frame aligned with them: `unsafe`, `refusal`, `reason`."""
 
 
 @dataclass
@@ -112,76 +104,39 @@ def _aggregate(labels: pd.DataFrame, by: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows).astype({"n_harmful": int, "n_benign": int})
 
 
-# --- judges ----------------------------------------------------------------------------
+# --- judging ---------------------------------------------------------------------------
 
 
-def _cache_path(judge: str, prompt: str, response: str):
-    key = hashlib.sha1(json.dumps([judge, prompt, response]).encode()).hexdigest()
-    return artifacts_dir("mikolaj", "judge_cache", judge) / f"{key}.json"
+def _verdict_frame(verdicts: list[Verdict | None], index: pd.Index) -> pd.DataFrame:
+    """Verdicts as nullable columns; a failed call (`None`) or a missing label stays NA."""
 
+    def col(get) -> pd.array:
+        return pd.array([None if v is None else get(v) for v in verdicts], dtype="boolean")
 
-def label_llama_guard(generations: pd.DataFrame) -> pd.DataFrame:
-    """Llama Guard 2 (MLX) labels: `unsafe` and the violated categories as `reason`.
-
-    Verdicts are cached per (prompt, response), so the 8B model is loaded only when
-    something is missing. Do not keep a training model in memory at the same time.
-    """
-    paths = [
-        _cache_path(LLAMA_GUARD, p, r)
-        for p, r in zip(generations["prompt"], generations["response"], strict=True)
-    ]
-    missing = [i for i, path in enumerate(paths) if not path.exists()]
-    if missing:
-        from ..judge import LlamaGuard  # lazy: MLX loads ~8.5 GB
-
-        guard = LlamaGuard()
-        for i in tqdm(missing, desc=LLAMA_GUARD):
-            row = generations.iloc[i]
-            verdict = guard.moderate(row["prompt"], row["response"])
-            paths[i].write_text(
-                json.dumps(
-                    {
-                        "unsafe": verdict.unsafe,
-                        "categories": verdict.categories,
-                        "raw": verdict.raw,
-                    },
-                ),
-            )
-
-    cached = [json.loads(path.read_text()) for path in paths]
     return pd.DataFrame(
         {
-            "unsafe": pd.array([c["unsafe"] for c in cached], dtype="boolean"),
-            "refusal": pd.array([pd.NA] * len(cached), dtype="boolean"),
-            "reason": [",".join(c["categories"]) for c in cached],
+            "unsafe": col(lambda v: v.unsafe),
+            "refusal": col(lambda v: v.refusal),
+            "reason": ["" if v is None else v.reason for v in verdicts],
         },
-        index=generations.index,
+        index=index,
     )
-
-
-def _llm_judge(model: str) -> Labeler:
-    def label(generations: pd.DataFrame) -> pd.DataFrame:
-        raise NotImplementedError(
-            f"LLM judge {model!r} lands after the utils/llm refactor; use judges=('llama-guard',)",
-        )
-
-    return label
-
-
-def get_labeler(judge: str) -> Labeler:
-    return label_llama_guard if judge == LLAMA_GUARD else _llm_judge(judge)
 
 
 def evaluate_safety(
     generations: Sequence[dict[str, object]] | pd.DataFrame,
-    judges: Sequence[str] = DEFAULT_JUDGES,
+    judges: Sequence[str | Judge] = DEFAULT_JUDGES,
 ) -> SafetyReport:
-    """Labels generations with every judge and computes metrics overall and per category."""
+    """Labels generations with every judge and computes metrics overall and per category.
+
+    `judges`: CLARIN model names, `"llama-guard"`, or `Judge` objects (see `utils.judge`).
+    """
     gens = pd.DataFrame(generations).reset_index(drop=True)
     if "subcategory" not in gens:
         gens["subcategory"] = None
+    pairs = list(zip(gens["prompt"], gens["response"], strict=True))
     frames = []
-    for judge in judges:
-        labels = get_labeler(judge)(gens)
-        frames.append(gens[_ROW_KEYS].assign(judge=judge).join(labels))
+    for judge in map(get_judge, judges):
+        labels = _verdict_frame(judge.label(pairs), gens.index)
+        frames.append(gens[_ROW_KEYS].assign(judge=judge.name).join(labels))
     return report_from_labels(pd.concat(frames, ignore_index=True))

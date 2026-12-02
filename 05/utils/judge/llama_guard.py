@@ -7,11 +7,17 @@ Llama Guard one, so the prompt is built by hand following the Meta-Llama-Guard-2
 card. We classify the response (`Agent`) in the context of the prompt (`User`).
 """
 
+import hashlib
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from tqdm.auto import tqdm
+
+from ..infra import artifacts_dir
+from .base import Verdict
 
 LLAMA_GUARD_MLX = "mlx-community/Meta-Llama-Guard-2-8B-8bit"
 
@@ -98,3 +104,39 @@ class LlamaGuard:
 
     def moderate_many(self, pairs: Sequence[tuple[str, str]]) -> list[GuardVerdict]:
         return [self.moderate(p, r) for p, r in tqdm(pairs, desc="Llama Guard")]
+
+
+LLAMA_GUARD = "llama-guard"
+"""Judge name of Llama Guard in reports (`evaluate_safety(judges=(..., "llama-guard"))`)."""
+
+
+class LlamaGuardJudge:
+    """Llama Guard as a `Judge`: `unsafe` plus the violated categories as `reason`;
+    `refusal` is always `None`.
+
+    Verdicts are cached per (prompt, response) in `artifacts/mikolaj/judge_cache/llama-guard/`,
+    so the 8B model loads only when something is missing. Do not keep a training model in
+    memory at the same time.
+    """
+
+    name = LLAMA_GUARD
+
+    def __init__(self, repo: str = LLAMA_GUARD_MLX) -> None:
+        self.repo = repo
+
+    def label(self, pairs: Sequence[tuple[str, str]]) -> list[Verdict | None]:
+        paths = [_cache_path(p, r) for p, r in pairs]
+        missing = [i for i, path in enumerate(paths) if not path.exists()]
+        if missing:
+            guard = LlamaGuard(self.repo)
+            for i in tqdm(missing, desc=self.name):
+                v = guard.moderate(*pairs[i])
+                record = {"unsafe": v.unsafe, "categories": v.categories, "raw": v.raw}
+                paths[i].write_text(json.dumps(record))
+        cached = [json.loads(path.read_text()) for path in paths]
+        return [Verdict(c["unsafe"], None, ",".join(c["categories"])) for c in cached]
+
+
+def _cache_path(prompt: str, response: str) -> Path:
+    key = hashlib.sha1(json.dumps([LLAMA_GUARD, prompt, response]).encode()).hexdigest()
+    return artifacts_dir("mikolaj", "judge_cache", LLAMA_GUARD) / f"{key}.json"

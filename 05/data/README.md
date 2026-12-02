@@ -1,6 +1,6 @@
 # `05/data/`
 
-Gotowe zbiory części B (w repo, przekazywane Piotrkowi). Budowa: `utils/safety/data.py`, ziarno 42.
+Gotowe zbiory części B (w repo, przekazywane Piotrkowi). Budowa: `utils/safety/` (`sft.py`, `preferences.py`, `eval_set.py`), ziarno 42.
 
 | Plik | Zawartość | Kto tworzy |
 |---|---|---|
