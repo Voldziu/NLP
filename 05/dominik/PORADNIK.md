@@ -4,6 +4,7 @@ Dla kogoś, kto zna z list 01–04 transformery, tokenizację, fine-tuning, LoRA
 
 Pliki:
 - [`math_eval.py`](math_eval.py): A1, ekstrakcja odpowiedzi, Math-Verify, metryki, testy statystyczne, różnorodność,
+- [`math_data.py`](math_data.py): A2, budowa zbiorów SFT, DPO (1K, 5K) i testowych,
 - [`math_gen.py`](math_gen.py): generacja (zachłanna i próbkowana) z informacją o długości i EOS,
 - [`test_math_eval.py`](test_math_eval.py): ręczne przypadki testowe frameworku,
 - [`dominik.ipynb`](dominik.ipynb): raport (tabele, wykresy, ręczna analiza, odpowiedzi),
@@ -150,6 +151,58 @@ Różnica lenient − strict pokazuje, ile tracimy przez format.
 
 **Pierwsza obserwacja (smoke test na 2 zadaniach).** Model bazowy rozwiązuje zadania krok po kroku i kończy `\boxed{72}`, ale bywa rozwlekły: drugie zadanie (50 min × 12 $/h) przy limicie 256 tokenów zostało ucięte w trakcie przeliczania na ułamki. Dlatego limit 512 i metryka `eos_rate`.
 
+### A2. Dane (`math_data.py`)
+
+Uruchomienie: `uv run python 05/dominik/math_data.py`. Wynik trafia do `artifacts/dominik/data/` (pliki JSONL + `stats.json`). Wszystko jest deterministyczne (ziarno 42).
+
+**Problem: pary pochodzą z treningu GSM8K.** Wszystkie 7043 pytania z `reciprocate/gsm8k_train_pairwise` występują w treningu GSM8K, a `selected` to złote rozwiązanie GSM8K. Gdybyśmy zrobili SFT na całym treningu, model SFT widziałby dokładnie teksty *chosen* z DPO. DPO startowałoby wtedy od par, w których chosen jest już bardzo prawdopodobne, i trudno byłoby powiedzieć, co dodało samo DPO.
+
+**Decyzja: rozłączny podział pytań.**
+
+```
+GSM8K train (7473 pytania)
+├── pytania z par (7043) ── tasowanie (ziarno 42)
+│   ├── 200  → pref_val  (walidacja DPO, eval_loss na krzywych)
+│   ├── 5000 → dpo_5k    (duży zbiór DPO)
+│   │   └── pierwsze 1000 → dpo_1k (mały zbiór DPO, podzbiór dużego)
+│   └── 1843 → do SFT
+└── pytania bez pary (430) → do SFT
+    SFT razem 2273: 100 → sft_val, 2173 → sft_train
+```
+
+Dlaczego 1K ⊂ 5K? Różnica między modelami DPO wynika wtedy tylko z *dodatkowych* 4000 par, a nie z innego losowania.
+
+**Czyszczenie tekstu.** Usuwamy adnotacje kalkulatora `<<48/2=24>>` (`strip_calc`), w SFT i w parach. Model nie ma kalkulatora, a te wstawki tylko uczą go pisać zbędne nawiasy. Końcówka `#### <liczba>` zostaje: uczy model jednoznacznego formatu odpowiedzi i kończenia po wyniku (po niej szablon dokleja `<|endoftext|>`, więc model uczy się wygenerować EOS).
+
+Przykład wiersza SFT po wyrenderowaniu szablonem:
+
+```
+User: There are 30 players on a football team. The coach has 8 liters of water. [...] How much water was left over?
+Assistant: The coach has 8 liters * 1000 ml/liter = 8,000 ml of water.
+She pours 200 ml/player x 30 players = 6,000 ml of water in total for all the athletes.
+[...]
+#### 1750<|endoftext|>
+```
+
+**Filtrowanie par.** Odrzucamy pary, w których `rejected` ma poprawny wynik (Math-Verify względem złotej odpowiedzi), `chosen` ma zły wynik albo obie odpowiedzi są identyczne. Takie pary nie niosą sygnału „dobre vs złe”. **Wynik: odpadło 0 par**: zbiór jest czysty, każda `rejected` kończy się złym wynikiem.
+
+**Zbiory testowe** (te same dla każdego etapu):
+- `test_gsm8k`: 300 losowych zadań z testu GSM8K, **w rozkładzie** (ten sam styl co trening, ale nowe pytania),
+- `test_svamp`: 200 losowych zadań z testu SVAMP, **poza rozkładem** (inny styl, celowe pułapki: zbędne liczby, odwrócone pytania). Prompt to `Body` + `Question`, a złota odpowiedź to `Answer` (np. `27.0` → `27`).
+
+**Sprawdzenie przecieków** (dokładne dopasowanie po normalizacji białych znaków i wielkości liter): pytania DPO ∩ pytania SFT = 0, test GSM8K ∩ trening GSM8K = 0, SVAMP ∩ trening GSM8K = 0. Zastrzeżenie: Qwen2.5 mógł widzieć GSM8K (także test) w pretreningu (*contamination*); tego nie da się sprawdzić, więc liczymy się z tym, że model bazowy jest „za dobry” jak na swój rozmiar.
+
+**Statystyki** (`stats.json`):
+
+| zbiór | wierszy | średnio tokenów (prompt + odpowiedź) | maks. |
+|---|---|---|---|
+| sft_train | 2173 | 156 | 442 |
+| dpo_5k (dłuższa z pary) | 5000 | 152 | 604 |
+
+- `max_length` SFT = 512 (nic nie jest ucinane),
+- `max_length` DPO = 768 zamiast planowanych 512, bo najdłuższa para ma 604 tokeny, a obcięcie usunęłoby końcówkę z wynikiem. Pamięci to nie kosztuje: wsad jest dopełniany do najdłuższego przykładu, nie do `max_length`.
+- **Bias długości**: chosen jest dłuższa od rejected w 61% par (średnio 208 vs 183 znaków). DPO może się więc nauczyć „dłużej = lepiej”. Sprawdzamy to w wynikach (`mean_tokens` po DPO).
+
 ---
 
 ## 3. Wyniki
@@ -169,3 +222,4 @@ Różnica lenient − strict pokazuje, ile tracimy przez format.
 | punkt | co | gdzie |
 |---|---|---|
 | A1 | ekstrakcja, Math-Verify, metryki, testy statystyczne | `math_eval.py`, `math_gen.py`, `test_math_eval.py`, sekcja 2/A1 |
+| A2 | dane SFT, pary DPO 1K/5K, test GSM8K + SVAMP, przecieki | `math_data.py`, `artifacts/dominik/data/`, sekcja 2/A2 |
