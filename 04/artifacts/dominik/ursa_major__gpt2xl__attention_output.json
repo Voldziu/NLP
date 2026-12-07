@@ -1,0 +1,42 @@
+{
+  "text": "Question: Is the Big Dipper the same as Ursa Major?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " the",
+    " Big",
+    " Di",
+    "pper",
+    " the",
+    " same",
+    " as",
+    " Urs",
+    "a",
+    " Major",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    10,
+    11,
+    12
+  ],
+  "stream": "attention_output",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.21247568726539612,
+    "p_yes": 0.13894686102867126,
+    "p_no": 0.21247568726539612,
+    "p_yes_norm": 0.39538402331657363
+  },
+  "corrupted": {
+    "p_pred": 0.22385552525520325,
+    "p_yes": 0.1429845690727234,
+    "p_no": 0.22385552525520325,
+    "p_yes_norm": 0.3897735587890953
+  }
+}
