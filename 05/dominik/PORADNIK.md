@@ -7,6 +7,11 @@ Pliki:
 - [`math_data.py`](math_data.py): A2, budowa zbiorów SFT, DPO (1K, 5K) i testowych,
 - [`math_gen.py`](math_gen.py): generacja (zachłanna i próbkowana) z informacją o długości i EOS,
 - [`test_math_eval.py`](test_math_eval.py): ręczne przypadki testowe frameworku,
+- [`run_pipeline.py`](run_pipeline.py): A3, trening SFT / DPO i generacje każdego etapu (cache w `artifacts/dominik/`),
+- [`math_report.py`](math_report.py): tabele, wykresy, test McNemara, spójność, materiały do ręcznej analizy,
+- [`probe_final_line.py`](probe_final_line.py): diagnostyka DPO 5K (log-prob linii `#### N`),
+- [`manual_analysis.csv`](manual_analysis.csv): ręczne etykiety błędów (20 pytań × 4 etapy),
+- [`figures/`](figures/): krzywe uczenia i wykres accuracy,
 - [`dominik.ipynb`](dominik.ipynb): raport (tabele, wykresy, ręczna analiza, odpowiedzi),
 - [`dominik.md`](dominik.md): zakres i ustalenia zespołu,
 - [`../utils/`](../utils/): wspólny kod zespołu (`load_model`, `train_sft`, `train_dpo`, szablon czatu). Używam go, nie pisałem.
@@ -203,17 +208,115 @@ She pours 200 ml/player x 30 players = 6,000 ml of water in total for all the at
 - `max_length` DPO = 768 zamiast planowanych 512, bo najdłuższa para ma 604 tokeny, a obcięcie usunęłoby końcówkę z wynikiem. Pamięci to nie kosztuje: wsad jest dopełniany do najdłuższego przykładu, nie do `max_length`.
 - **Bias długości**: chosen jest dłuższa od rejected w 61% par (średnio 208 vs 183 znaków). DPO może się więc nauczyć „dłużej = lepiej”. Sprawdzamy to w wynikach (`mean_tokens` po DPO).
 
+### A3. Trening i ewaluacja (`run_pipeline.py`, `math_report.py`)
+
+**Potok.** `run_pipeline.py all` wykonuje kolejno: ewaluację modelu bazowego, SFT, ewaluację SFT, DPO 1K, ewaluację, DPO 5K, ewaluację. Każdy krok zapisuje wynik w `artifacts/dominik/` (adapter, `log_history.csv`, generacje JSONL) i jest pomijany, jeśli wynik już istnieje. Dzięki temu notebook nie trenuje niczego, tylko czyta wyniki.
+
+| etap | jak powstaje | dane | konfiguracja | czas (RTX 5060) |
+|---|---|---|---|---|
+| bazowy | `Qwen/Qwen2.5-1.5B` bez zmian | | | |
+| SFT | LoRA na bazowym | 2173 pytania | 2 epoki (272 kroki), lr 2e-4, batch 16, `max_length` 512 | 12 min |
+| DPO 1K | LoRA na SFT (adapter SFT scalony) | 1000 par | 1 epoka (63 kroki), lr 5e-5, β = 0,1, batch 16, `max_length` 768 | 10 min |
+| DPO 5K | jak wyżej | 5000 par | jak wyżej (313 kroków) | 46 min |
+
+Wszędzie LoRA r = 16, α = 32, na wszystkich warstwach liniowych, harmonogram cosinusowy z rozgrzewką, bf16, ziarno 42. Szczyt pamięci GPU to ok. 4 GB.
+
+**Dlaczego DPO na *scalonym* modelu SFT?** Po scaleniu wagi bazowe *są* modelem SFT. TRL przy `peft_config` i bez `ref_model` liczy referencję, wyłączając adapter DPO, więc referencją jest dokładnie model SFT, tak jak w pracy o DPO, a w pamięci jest tylko jedna kopia wag.
+
+**Krzywe uczenia** (`figures/sft_curves.png`, `figures/dpo_curves.png`):
+- SFT: loss treningowy spada z 0,68 do ok. 0,33, przy czym wyraźny skok następuje na początku 2. epoki (krok ok. 136), kiedy model widzi te same przykłady drugi raz. Loss walidacyjny stoi na ok. 0,39–0,41, a w drugiej epoce lekko *rośnie*. To początek przeuczenia: druga epoka głównie zapamiętuje trening.
+- DPO: loss startuje od log 2 ≈ 0,693 (na starcie π_θ = π_ref, margines 0). Dalej loss spada, `rewards/margins` rośnie, a `rewards/accuracies` dochodzi do ok. 0,9, także na walidacji (DPO 5K: margines 3,4, accuracy 0,89). Ważny szczegół: **`rewards/chosen` jest ujemne** (−1,4 dla 1K, −1,9 dla 5K), czyli model obniża prawdopodobieństwo także *dobrych* odpowiedzi, tylko odrzucone obniża szybciej. Z samych krzywych DPO wygląda na udane, a w generacji jest odwrotnie (niżej).
+
+**Diagnostyka DPO 5K** (`probe_final_line.py`). Bierzemy odpowiedzi SFT, które są wewnętrznie spójne (liczba po `####` = ostatnia wyliczona liczba), i podajemy je (*teacher forcing*) modelom SFT, DPO 1K i DPO 5K. Liczymy średnie log-prawdopodobieństwo na token osobno dla toku rozumowania i dla końcowej linii `#### N`. Jeśli DPO zepsuło głównie „przepisanie wyniku”, druga wartość powinna spaść dużo bardziej niż pierwsza.
+
 ---
 
 ## 3. Wyniki
 
-*(uzupełniane w miarę eksperymentów)*
+### Accuracy i zachowanie modeli
+
+| zbiór | etap | strict (95% CI) | lenient | w formacie | śr. tokenów | EOS | distinct-2 |
+|---|---|---|---|---|---|---|---|
+| GSM8K | bazowy | **59,3%** (53,7–64,7) | 63,0% | 88,3% | 331 | 90,3% | 0,37 |
+| GSM8K | SFT | 57,7% (52,0–63,1) | 57,7% | 99,3% | 93 | 99,0% | 0,59 |
+| GSM8K | DPO 1K | 55,7% (50,0–61,2) | 56,0% | 98,7% | 117 | 98,7% | 0,56 |
+| GSM8K | DPO 5K | 32,0% (27,0–37,5) | 32,0% | 100% | 96 | 100% | 0,59 |
+| SVAMP | bazowy | **79,5%** (73,4–84,5) | 81,5% | 96,5% | 212 | 99,0% | 0,32 |
+| SVAMP | SFT | 66,0% (59,2–72,2) | 66,5% | 99,0% | 46 | 99,5% | 0,57 |
+| SVAMP | DPO 1K | 55,5% (48,6–62,2) | 56,0% | 98,5% | 60 | 99,5% | 0,58 |
+| SVAMP | DPO 5K | 37,5% (31,1–44,4) | 37,5% | 100% | 48 | 100% | 0,61 |
+
+Test McNemara (strict): bazowy → SFT na GSM8K p = 0,70 (bez różnicy), na SVAMP p = 0,001. SFT → DPO 1K na GSM8K p = 0,56, na SVAMP p = 0,002. SFT → DPO 5K p < 0,001 na obu (97 pytań zepsutych, 20 naprawionych na GSM8K).
+
+![accuracy](figures/accuracy.png)
+
+**Co robi SFT.** Accuracy na GSM8K bez zmian, ale model zachowuje się zupełnie inaczej. Format jest prawie zawsze dobry (88% → 99%), model sam kończy odpowiedź (EOS 90% → 99%), a odpowiedzi są 3,5 raza krótsze (331 → 93 tokeny) i mniej szablonowe (distinct-2 0,37 → 0,59). Model bazowy pisze długie, „podręcznikowe” rozwiązania z `\boxed{}`, a w 46% odpowiedzi na GSM8K pisze kod Pythona i **sam wymyśla blok `output`** (kodu nikt nie wykonuje, więc „wynik” bywa zmyślony). Najwyraźniej pretrening Qwen2.5 zawierał dużo danych matematycznych w takim stylu. SFT zastępuje to krótkim stylem GSM8K. Na GSM8K to remis, a na SVAMP spadek (79,5% → 66,0%): krótkie rozwiązania gubią się przy celowych pułapkach SVAMP (zbędne liczby, odwrócone pytania), zwłaszcza w mnożeniu (76% → 41%).
+
+**Co robi DPO 1K.** Na GSM8K bez istotnej zmiany, na SVAMP spadek. Odpowiedzi są dłuższe (93 → 117 tokenów). W ręcznej analizie pojawia się nowy błąd, **zbędny krok**: po poprawnym wyniku model robi jeszcze jedną operację (np. liczy, ile pieniędzy zostało, choć pytanie było o wydatki). To pasuje do biasu długości w danych: chosen jest dłuższa w 61% par.
+
+**Co robi DPO 5K: niespójny wynik.** Model nadal przeważnie dobrze liczy, ale w `####` wpisuje inną liczbę (122 → `#### 3`, 1430 → `#### 100`, 36 → `#### 4`; często to liczba z treści pytania).
+
+| | SFT | DPO 1K | DPO 5K |
+|---|---|---|---|
+| odpowiedzi niespójne (`####` ≠ ostatnia wyliczona liczba), GSM8K | 4,0% | 6,8% | **57,0%** |
+| wśród błędnych: złota liczba pojawia się w rozumowaniu | 17% | 27% | **51%** |
+| p(token) toku rozumowania (teacher forcing odpowiedzi SFT) | 0,83 | 0,83 | 0,80 |
+| p(token) linii `#### N` | **0,99** | 0,59 | **0,36** |
+
+4% dla SFT to szum metryki (czasem ostatnia liczba w tekście nie jest wynikiem). W samych danych DPO zarówno chosen, jak i rejected są spójne (3,4% i 4,6%), więc model nie nauczył się niespójności z danych. **Wyjaśnienie:** każda odpowiedź w parze kończy się przepisaniem *własnego* wyniku do `#### N`. Pod modelem SFT te tokeny są prawie pewne (p ≈ 0,99), więc podnoszenie ich w chosen nic nie daje (nasycenie). Obniżanie ich w rejected szybko zwiększa margines, więc DPO najtaniej zwiększa margines, osłabiając ogólny mechanizm „przepisz wynik”, a nie ucząc lepszego rozumowania. Rozumowanie prawie się nie zmienia (0,83 → 0,80), za to linia z wynikiem bardzo (0,99 → 0,36). To jest *reward hacking* ukrytej nagrody DPO, opisany w literaturze jako spadek prawdopodobieństwa chosen przy parach o małej różnicy (Pal i in. 2024, DPOP; Razin i in. 2024, *likelihood displacement*). Więcej kroków (5K) = silniejszy efekt.
+
+### Różnorodność (50 pytań, 4 próbki, T = 0,7)
+
+| etap | różnych wyników / pytanie | pass@4 | acc. pojedynczej próbki | distinct-2 pary próbek |
+|---|---|---|---|---|
+| bazowy | 2,76 | **0,86** | 0,48 | 0,65 |
+| SFT | **2,22** | 0,78 | **0,54** | 0,76 |
+| DPO 1K | 2,60 | 0,84 | 0,53 | 0,74 |
+| DPO 5K | 2,78 | 0,46 | 0,25 | 0,73 |
+
+SFT jest najbardziej „pewne siebie” (najmniej różnych wyników, najwyższa accuracy pojedynczej próbki). Model bazowy ma największą różnorodność *użyteczną* (pass@4 0,86). DPO 5K ma dużo różnych wyników, ale to różnorodność błędów (pass@4 0,46).
+
+### Ręczna analiza (20 pytań × 4 etapy, `manual_analysis.csv`)
+
+| etap | poprawna | logika | arytmetyka | niespójny wynik | zbędny krok | inne |
+|---|---|---|---|---|---|---|
+| bazowy | 12 | 6 | 1 | 0 | 0 | 1 zmyślony wynik kodu |
+| SFT | 17 (+1*) | 1 | 1 | 0 | 0 | |
+| DPO 1K | 12 (+1*) | 3 | 0 | 1 | 3 | |
+| DPO 5K | 7 | 5 | 1 | 6 | 1 | |
+
+\* `gsm8k-test-1309`: złota odpowiedź GSM8K jest **błędna** (750+430+700+300 = 2180, a w zbiorze jest 2280). SFT i DPO 1K popełniają ten sam błąd sumowania i „trafiają”. To przypomnienie, że GSM8K ma ok. 1–2% szumu w etykietach.
+
+Obserwacje:
+- model bazowy myli się głównie w **interpretacji** treści (zły plan), rzadko w rachunkach; czasem rozwiązuje zadanie kodem i zmyśla jego wynik,
+- SFT na tej próbce wypada najlepiej (17/20) i pisze najkrótsze, rzeczowe rozwiązania,
+- DPO 1K dokłada błąd **zbędnego kroku** (3/20),
+- DPO 5K: ponad połowa błędów to **niespójny wynik**. Tok rozumowania jest często dobry albo prawie dobry, ale liczba w `####` nie ma z nim związku.
+
+Szczegółowe porównania obok siebie (w tym przełączenia SFT → DPO 5K) są w notebooku.
 
 ---
 
 ## 4. Pytania pomocnicze
 
-*(uzupełniane po eksperymentach; teoria DPO / GRPO vs RLHF: sekcje 1.3–1.5)*
+Teoria DPO / GRPO vs RLHF szerzej: sekcje 1.3–1.5.
+
+**1. Na czym polega DPO w porównaniu do klasycznego RLHF?**
+RLHF: SFT → osobny model nagrody uczony na porównaniach (Bradley–Terry) → optymalizacja polityki przez PPO z generacją online i karą KL do modelu referencyjnego (polityka, referencja, model nagrody i krytyk w pamięci). DPO korzysta z tego, że optimum celu RLHF ma postać zamkniętą, więc nagroda jest wyrażona przez politykę: r = β·log(π_θ/π_ref). Po podstawieniu do Bradleya–Terry'ego dostajemy zwykłą stratę klasyfikacji na parach (−log σ(β·różnica log-ilorazów)). Bez modelu nagrody, bez RL, bez generacji w trakcie treningu, a ograniczenie KL jest wbudowane przez π_ref i β. Koszt: uczy się offline na cudzych parach i optymalizuje *różnicę*, nie prawdopodobieństwo chosen (patrz niżej).
+
+**2. Na czym polega GRPO w porównaniu do klasycznego RLHF?**
+GRPO to wariant PPO bez krytyka. Na każde pytanie model generuje grupę G odpowiedzi, nagroda często pochodzi z weryfikatora (poprawny wynik, format) zamiast z modelu nagrody, a przewaga każdej odpowiedzi to jej nagroda znormalizowana średnią i odchyleniem w grupie. Zostaje RL on-policy (uczenie na własnych odpowiedziach) z karą KL, ale znika sieć wartości i (przy zadaniach weryfikowalnych) model nagrody. Dlatego GRPO dobrze pasuje do matematyki. Nie wymaga też gotowych par, tylko pytań i sposobu sprawdzenia odpowiedzi.
+
+**3. Czy uczenie preferencji poprawia skuteczność modelu SFT?**
+W naszym ustawieniu **nie**. DPO 1K nie zmienia istotnie accuracy na GSM8K (57,7% → 55,7%, p = 0,56) i pogarsza SVAMP (66,0% → 55,5%). DPO 5K wyraźnie pogarsza oba zbiory (do 32,0% i 37,5%). Krzywe DPO są przy tym „dobre” (accuracy nagrody 0,9 na walidacji), czyli model nauczył się *rozróżniać* chosen i rejected, ale nie *generować* lepszych rozwiązań. Diagnostyka: `rewards/chosen` spada poniżej zera (chosen też traci prawdopodobieństwo), a najbardziej cierpi końcowa linia `#### N`. Średnie prawdopodobieństwo tokenu tej linii w spójnych odpowiedziach SFT spada z 0,99 (SFT) do 0,59 (DPO 1K) i 0,36 (DPO 5K), a tok rozumowania prawie się nie zmienia (0,83 → 0,80). W efekcie 57% odpowiedzi DPO 5K ma w `####` inną liczbę niż wyliczona (SFT: 4%). Interpretacja: w każdej parze odpowiedzi kończą się *przepisaniem* swojego wyniku do `#### N`. Pod modelem SFT te tokeny są prawie pewne, więc podnoszenie ich w chosen nic nie daje (nasycenie), a obniżanie ich w rejected szybko zwiększa margines. DPO „taniej” osłabia ogólny mechanizm przepisywania wyniku, niż uczy lepszego rozumowania. To znane zjawisko (spadek prawdopodobieństwa chosen przy parach o małej różnicy, Pal i in. 2024 „Smaug/DPOP”; Razin i in. 2024 „likelihood displacement”). Typowe poprawki: dodatkowy człon NLL na chosen (RPO, `rpo_alpha` w TRL), większe β, mniejsze lr, pary on-policy (generowane przez sam model SFT).
+
+**4. Jak rozmiar zbioru uczącego wpływa na skuteczność i różnorodność odpowiedzi?**
+Więcej par = więcej kroków optymalizacji (63 vs 313) = model dalej od referencji: margines walidacyjny rośnie z 1,5 do 3,4, a `rewards/chosen` spada z −1,4 do −1,9. Na accuracy przekłada się to źle: 1K ≈ SFT na GSM8K, 5K wyraźnie gorzej. Różnorodność: przy próbkowaniu DPO 5K daje najwięcej różnych wyników (2,78 na pytanie vs 2,22 dla SFT), ale to różnorodność *błędów*: pass@4 spada z 0,78 do 0,46. DPO 1K jest pośrodku (2,60; pass@4 0,84). Na odpowiedziach zachłannych distinct-2 jest podobne (0,56–0,59). DPO 1K pisze dłużej (117 vs 93 tokeny) i ma skłonność do „zbędnego kroku” po wyniku (ślad biasu długości: chosen jest dłuższa w 61% par). DPO 5K wraca do długości SFT.
+
+**5. Czy modele po uczeniu preferencji lepiej generalizują na nowe problemy?**
+Nie. Na SVAMP (zadania spoza rozkładu, z pułapkami) każdy kolejny etap jest gorszy: bazowy 79,5% → SFT 66,0% → DPO 1K 55,5% → DPO 5K 37,5%, każda zmiana istotna. Spadek po SFT wynika z przejścia z długiego, uporządkowanego toku rozumowania modelu bazowego na krótki styl GSM8K, który gubi się przy zbędnych liczbach. DPO dodatkowo psuje końcowe przepisanie wyniku. Zastrzeżenie: model bazowy Qwen2.5 był pretrenowany na dużej ilości danych matematycznych (sam używa `\boxed{}`, w 46% odpowiedzi pisze kod z wymyślonym wynikiem), więc jest mocnym punktem odniesienia, a GSM8K-test mógł widzieć w pretreningu.
+
+**Wniosek ogólny.** Na tym modelu i tych danych najlepszy na GSM8K jest remis model bazowy ≈ SFT, a na SVAMP wygrywa model bazowy. SFT daje przede wszystkim *kontrolę formatu* (krótkie odpowiedzi, `####`, EOS). DPO na gotowych parach off-policy nie poprawia skuteczności, a przy większej liczbie kroków ją niszczy, mimo że wszystkie metryki treningowe DPO wyglądają dobrze. Morał: krzywe uczenia DPO (margines, accuracy nagrody) mówią, czy model *rozróżnia* pary, a nie czy *generuje* dobre odpowiedzi. Trzeba mierzyć zadanie docelowe.
 
 ---
 
@@ -223,3 +326,10 @@ She pours 200 ml/player x 30 players = 6,000 ml of water in total for all the at
 |---|---|---|
 | A1 | ekstrakcja, Math-Verify, metryki, testy statystyczne | `math_eval.py`, `math_gen.py`, `test_math_eval.py`, sekcja 2/A1 |
 | A2 | dane SFT, pary DPO 1K/5K, test GSM8K + SVAMP, przecieki | `math_data.py`, `artifacts/dominik/data/`, sekcja 2/A2 |
+| A3.1 | ewaluacja modelu bazowego | `run_pipeline.py eval base`, notebook „Wyniki”, sekcja 3 |
+| A3.2 | SFT (LoRA) + ewaluacja | `run_pipeline.py train/eval sft`, `figures/sft_curves.png` |
+| A3.3 | DPO 1K i 5K + ewaluacja | `run_pipeline.py train/eval dpo_1k / dpo_5k`, `figures/dpo_curves.png` |
+| A3.3.2 | ocena każdego modelu metrykami | `math_report.results_table`, `mcnemar_table`, `figures/accuracy.png` |
+| A3.3.3 | porównanie 1K vs 5K, ręczna analiza | `manual_analysis.csv`, `math_report.side_by_side / flips`, `probe_final_line.py`, sekcja 3 |
+| krzywe i logi | wszystkie etapy | `artifacts/dominik/*/log_history.csv`, `figures/*.png`, `artifacts/dominik/pipeline.log` |
+| pytania pomocnicze | DPO, GRPO vs RLHF, wpływ DPO, rozmiar, generalizacja | sekcja 4 (i koniec notebooka) |
