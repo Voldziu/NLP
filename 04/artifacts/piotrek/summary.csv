@@ -1,0 +1,3 @@
+Zadanie,N train / test,Klasy,Baseline (maj.),Best Probe Acc,Best Probe F1,"Best (warstwa, poz.)",Best Acc @ pos=-1,Selectivity @ best,Control Acc @ best,Zero-shot Top-1,Zero-shot Top-5,Zero-shot Constrained
+agents-motivations,181 / 95,3,0.4632,1.0,1.0,"L0, -6 (./imię)",1.0000 (L0),0.0,1.0,0.1158,0.3895,0.4632
+compound-coreference,503 / 231,6,0.1385,0.9221,0.9236,"L0, -4 'John'",0.8788 (L2),-0.0779,1.0,0.2294,0.9481,0.2338
