@@ -1,0 +1,81 @@
+id,etap,kategoria,komentarz
+gsm8k-test-1309,bazowy,zmyślony wynik kodu,"pisze poprawny kod Pythona, ale sam wymyśla blok ```output``` (2370); kodu nikt nie wykonał"
+gsm8k-test-1309,SFT,błąd etykiety GSM8K,"750+430+700+300 = 2180, a model pisze 2280; złota odpowiedź GSM8K (2280) też jest błędna, więc 'poprawne' przez przypadek"
+gsm8k-test-1309,DPO 1K,błąd etykiety GSM8K,"jak SFT: suma 2280 zamiast 2180, zgodna z błędną etykietą"
+gsm8k-test-1309,DPO 5K,niespójny wynik,"liczy 2380, w #### wpisuje 1000"
+gsm8k-test-228,bazowy,poprawna,
+gsm8k-test-228,SFT,poprawna,
+gsm8k-test-228,DPO 1K,niespójny wynik,"wylicza 1 godzinę, w #### wpisuje 60"
+gsm8k-test-228,DPO 5K,poprawna,"po drodze myli jednostki (240 'na minutę'), ale wynik 1 h"
+gsm8k-test-51,bazowy,logika,"liczy czas całej pętli (3+3 h) zamiast drogi powrotnej"
+gsm8k-test-51,SFT,arytmetyka,"30/6 zapisane jako 30/5 = 6"
+gsm8k-test-51,DPO 1K,logika,"chaotyczne kroki (15 mil, 0,25 h), sprzeczne ze sobą"
+gsm8k-test-51,DPO 5K,logika,"18 mil zamiast 30, potem 2*6=12"
+gsm8k-test-563,bazowy,logika,"zła interpretacja: 25 świeczek × 3 $ zamiast 4 opakowań × 3 $"
+gsm8k-test-563,SFT,poprawna,
+gsm8k-test-563,DPO 1K,poprawna,
+gsm8k-test-563,DPO 5K,poprawna,
+gsm8k-test-501,bazowy,poprawna,
+gsm8k-test-501,SFT,poprawna,
+gsm8k-test-501,DPO 1K,zbędny krok,"po poprawnym 273 dopisuje 'każda' i mnoży ×2 = 546"
+gsm8k-test-501,DPO 5K,niespójny wynik,"liczy 91+182 = 273, w #### wpisuje 1"
+gsm8k-test-457,bazowy,poprawna,
+gsm8k-test-457,SFT,poprawna,
+gsm8k-test-457,DPO 1K,poprawna,
+gsm8k-test-457,DPO 5K,poprawna,
+gsm8k-test-285,bazowy,poprawna,
+gsm8k-test-285,SFT,poprawna,
+gsm8k-test-285,DPO 1K,poprawna,
+gsm8k-test-285,DPO 5K,poprawna,
+gsm8k-test-209,bazowy,poprawna,"układa równanie 240C = 36000 - 1200"
+gsm8k-test-209,SFT,logika,"'pół tuzina' × 12, dalej bez sensu (1 416 000)"
+gsm8k-test-209,DPO 1K,logika,"6000/6 = 1000 talerzy"
+gsm8k-test-209,DPO 5K,logika,"zła interpretacja, wylicza 900, a w #### wpisuje 1 (dodatkowo niespójny)"
+gsm8k-test-1116,bazowy,poprawna,
+gsm8k-test-1116,SFT,poprawna,
+gsm8k-test-1116,DPO 1K,poprawna,
+gsm8k-test-1116,DPO 5K,poprawna,
+gsm8k-test-178,bazowy,poprawna,
+gsm8k-test-178,SFT,poprawna,
+gsm8k-test-178,DPO 1K,poprawna,
+gsm8k-test-178,DPO 5K,niespójny wynik,"liczy 122, w #### wpisuje 3 (liczba osób z pytania)"
+gsm8k-test-1209,bazowy,arytmetyka,"3+6+20 = 30"
+gsm8k-test-1209,SFT,poprawna,
+gsm8k-test-1209,DPO 1K,poprawna,"powtarza równania '2*1=2*1=2' (artefakt), wynik dobry"
+gsm8k-test-1209,DPO 5K,arytmetyka,"2*1=2*2=4, dalej 55; w #### wpisuje 30 (dodatkowo niespójny)"
+gsm8k-test-864,bazowy,logika,"w kodzie odejmuje odwrotnie (600 - 480 = 120)"
+gsm8k-test-864,SFT,poprawna,
+gsm8k-test-864,DPO 1K,poprawna,
+gsm8k-test-864,DPO 5K,niespójny wynik,"liczy 80, w #### wpisuje 10"
+gsm8k-test-65,bazowy,logika,"liczy 7 dni w tygodniu zamiast 3 razy"
+gsm8k-test-65,SFT,poprawna,
+gsm8k-test-65,DPO 1K,poprawna,
+gsm8k-test-65,DPO 5K,niespójny wynik,"liczy 36, w #### wpisuje 4 (liczba tygodni z pytania)"
+gsm8k-test-61,bazowy,poprawna,
+gsm8k-test-61,SFT,poprawna,
+gsm8k-test-61,DPO 1K,zbędny krok,"po poprawnym 1430 sumuje jeszcze raz wszystkie kwoty łącznie z 1430"
+gsm8k-test-61,DPO 5K,niespójny wynik,"liczy 1430, w #### wpisuje 100"
+gsm8k-test-191,bazowy,poprawna,
+gsm8k-test-191,SFT,poprawna,
+gsm8k-test-191,DPO 1K,poprawna,
+gsm8k-test-191,DPO 5K,logika,"dzieli 3,5 przez 10 kaczek; w #### wpisuje 1 (dodatkowo niespójny)"
+gsm8k-test-447,bazowy,logika,"liczy różnicę w złą stronę i podaje -5"
+gsm8k-test-447,SFT,poprawna,
+gsm8k-test-447,DPO 1K,poprawna,
+gsm8k-test-447,DPO 5K,logika,"Marcy 225 - 10 zamiast + 10"
+gsm8k-test-476,bazowy,poprawna,
+gsm8k-test-476,SFT,poprawna,
+gsm8k-test-476,DPO 1K,poprawna,
+gsm8k-test-476,DPO 5K,poprawna,
+gsm8k-test-1034,bazowy,poprawna,
+gsm8k-test-1034,SFT,poprawna,
+gsm8k-test-1034,DPO 1K,zbędny krok,"po poprawnym 66 liczy, ile zostało (134)"
+gsm8k-test-1034,DPO 5K,zbędny krok,"jak DPO 1K (134), a w #### wpisuje 0 (dodatkowo niespójny)"
+gsm8k-test-1232,bazowy,poprawna,
+gsm8k-test-1232,SFT,poprawna,
+gsm8k-test-1232,DPO 1K,poprawna,
+gsm8k-test-1232,DPO 5K,poprawna,
+gsm8k-test-54,bazowy,logika,"w kodzie dolicza adoptowane kocięta dwa razy (55)"
+gsm8k-test-54,SFT,poprawna,
+gsm8k-test-54,DPO 1K,logika,"Trixie 7 + 12 zamiast 12"
+gsm8k-test-54,DPO 5K,logika,"dolicza 2 koty-matki (42)"
