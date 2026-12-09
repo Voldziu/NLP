@@ -244,17 +244,19 @@ def consistency_table(dfs: dict[tuple[str, str], pd.DataFrame]) -> pd.DataFrame:
     - `blok output`: share of answers with an invented ```output``` block (base model).
     """
     rows = []
-    for (s, t), df in dfs.items():
-        cons = df.apply(_consistent, axis=1).dropna()
-        wrong = df[~df["lenient"]]
-        rows.append(
-            {
-                "zbiór": SET_NAMES[t],
-                "etap": STAGE_NAMES[s],
-                "niespójne": 1 - cons.mean() if len(cons) else float("nan"),
-                "błędne": len(wrong),
-                "złota w toku (błędne)": wrong.apply(_gold_in_reasoning, axis=1).mean(),
-                "blok output": df["response"].str.contains("```output").mean(),
-            }
-        )
+    for t in TEST_SETS:
+        for s in STAGES:
+            df = dfs[s, t]
+            cons = df.apply(_consistent, axis=1).dropna()
+            wrong = df[~df["lenient"]]
+            rows.append(
+                {
+                    "zbiór": SET_NAMES[t],
+                    "etap": STAGE_NAMES[s],
+                    "niespójne": 1 - cons.mean() if len(cons) else float("nan"),
+                    "błędne": len(wrong),
+                    "złota w toku (błędne)": wrong.apply(_gold_in_reasoning, axis=1).mean(),
+                    "blok output": df["response"].str.contains("```output").mean(),
+                }
+            )
     return pd.DataFrame(rows).set_index(["zbiór", "etap"])
