@@ -2,52 +2,46 @@
 
 Zakres (3 pkt): plan realizacji pkt 3 z [instrukcji](../Zadanie_4.md). Modele: **gpt2-xl** i **utahnlp/boolq_gpt2-xl_seed-1**.
 
-## Co jest gotowe, a co piszesz sam
+- Kod: [`boolq.py`](boolq.py), raport: [`dominik.ipynb`](dominik.ipynb), wykresy: `figures/`, wyniki: `artifacts/dominik/`.
+- Słowniczek i mapa „punkt polecenia → kod”: [`PORADNIK.md`](PORADNIK.md).
+- Gałąź `lab4/dominik` od `lab4/start`, PR do `lab4/start` (jak #12 Mikołaja).
 
-**Możesz importować** [`../utils/tracing/`](../utils/tracing/) (gotowe od początku, nie czekasz na nikogo):
-`trace_stream` / `trace_all_streams` (pętla warstwy × pozycje × strumienie, szum na osadzeniach, przywracanie stanów, zapis CSV), `find_token_positions`, `TraceResult`, `position_summary`, `streams_summary`, wykresy z `utils.tracing.plot`. API przyjmuje **dowolne pozycje do zaszumienia** (`noise_positions`), **dowolne pozycje do przywracania** (`restore_positions`) i **dowolną funkcję celu** (`score_fn`).
+## Ustalenia
 
-**Piszesz sam** (to jest „modyfikacja kodu” z pkt 3a–b i za to są Twoje punkty), w swoim folderze, najlepiej w module `dominik/boolq.py` zamiast w notebooku:
+| decyzja | wybór | powód |
+|---|---|---|
+| sprzęt | lokalnie, RTX 5060 8 GB, **fp32**, modele po kolei | porównywalność z pkt 2 (fp32); przy OOM przejście na Colab, nie na fp16 |
+| wejście gpt2-xl | samo pytanie: `Question: {q}?\nAnswer:` | wiedza parametryczna, blisko faktów z pkt 2 |
+| kontrola gpt2-xl | 3 przykłady na **tym samym wejściu co utahnlp** (+ `\nAnswer:`), bez few-shot | oddziela wpływ dostrojenia od wpływu innego wejścia |
+| zero-shot / few-shot | zero-shot; **2-shot** z `train`, jeśli średnia masa Yes+No < 0,3 albo jedna odpowiedź na > 80% przykładów. Wynik: 0-shot (masa 0,46, „Yes” 73%), bo 2-shot nie zwiększa zależności od encji | inaczej tracing mierzy nastawienie modelu, a nie wiedzę o encji |
+| wielkość liter | utahnlp: oryginalne pytanie (małe litery); gpt2-xl: poprawione nazwy własne + „?” | utahnlp trenowano na oryginale; gpt2-xl lepiej rozpoznaje encje pisane wielką literą |
+| wejście utahnlp | passage + pytanie, format z najlepszą dokładnością na 50 przykładach | model card nie podaje formatu |
+| zaszumianie | encja w pytaniu (`noise="question"`); `noise="all"` (także w passage), gdy spadek jest za mały | model może przeczytać encję z passage |
+| przywracanie | krótki prompt: wszystkie pozycje; z passage: pytanie + „Answer:” + ostatni token + zaszumione wystąpienia | ok. 2 tys. zamiast ~29 tys. przebiegów na przykład |
+| metryka na heatmapach | `p_pred` = P(odpowiedzi z czystego przebiegu) | odpowiednik P(" Seattle") z pkt 2 |
+| inne kolumny | `p_yes`, `p_no`, `p_yes_norm` (w CSV i tabelach) | |
+| szum | stała `NOTEBOOK_NOISE_LEVEL_GPT2_XL` = 0,1346 dla obu modeli | porównywalność; `compute_noise_level(clf)` podany niżej |
+| warstwy | wszystkie 48 w wynikach końcowych; `range(0, 48, 2)` do prób | |
+| selekcja | wszyscy kandydaci (1639) → 10: utahnlp poprawny, `p_pred ≥ 0,7`, spadek po zaszumieniu ≥ 0,1, True/False ~po połowie; poprawność gpt2-xl tylko raportujemy | tracing ma sens, gdy jest co przywracać (TE) |
+| analiza zbiorcza | średni **znormalizowany IE** (IE/TE) po kategoriach tokenów (ROME, Rys. 2), 3 serie: gpt2-xl, utahnlp, fakty Mikołaja; przykłady z TE < 0,05 pominięte | różne skale prawdopodobieństw |
+| raport | notebook (wykresy, tabele, odpowiedzi); ten plik: ustalenia i wyniki pomiarów | |
+| commit | kod, notebook z wynikami, `figures/*.png`, CSV/JSON z `artifacts/dominik/` | żeby nie liczyć drugi raz |
 
-1. **Wczytanie BoolQ** (`google/boolq`, split `validation`) i wybór **8–10 przykładów**: krótkie pytania z wyraźną jednostką nazewniczą (np. „is **the Statue of Liberty** in New York”), mieszanka odpowiedzi True/False. Uwaga: pytania w BoolQ są **małymi literami i bez znaku zapytania** (`"is the statue of liberty in new york"`). `find_token_positions` rozróżnia wielkość liter, więc albo szukaj podmiotu małymi literami, albo popraw wielkość liter w pytaniu (i opisz to).
-2. **Format wejścia** dla obu modeli (ustalone):
-   - **gpt2-xl** (głowica LM): samo pytanie, bez fragmentu (passage), np. `"Question: {question}? Answer:"`. Miara: P(" Yes") i P(" No") z logitów następnego tokenu (uwaga na spację i wielką literę; sprawdź `tok.encode(" Yes")`). Dodatkowo `p_yes_norm = P(Yes) / (P(Yes) + P(No))`.
-   - **utahnlp** (`GPT2ForSequenceClassification`, `id2label = {0: False, 1: True}`): nie ma tokenów Yes/No. „P(Yes)” to softmax po 2 klasach z `outputs.logits`. Model card nie podaje formatu treningu, więc **najpierw sprawdź 2–3 warianty** (np. `passage + "\n" + question`, `question + "\n" + passage`, `"question: ... passage: ..."`) na ok. 50 przykładach z walidacji i weź ten z najlepszą dokładnością. Zapisz w notatce, który wygrał i z jaką dokładnością.
-3. **`score_fn`** dla każdego modelu, zwracające `{"p_yes": ..., "p_no": ...}` (kontrakt w [README](../README.md#kontrakt-score_fn)).
-4. **Wybór tokenów**: zaszumiasz głównie tokeny **przedmiotu pytania** (jednostka nazewnicza, o którą pytamy) przez `find_token_positions(tok, text, "Statue of Liberty")`. Kod ma przyjmować **dowolny przykład i dowolne zaszumione tokeny** (funkcja typu `trace_boolq(example, model_kind, noise_substring, ...)`).
-5. **Przywracane pozycje**: przy utahnlp wejście z passage ma ok. 150 tokenów, a pełny tracing to 48 warstw × 150 pozycji × 3 strumienie ≈ 20 tys. przebiegów gpt2-xl na przykład. Przywracaj tylko **tokeny pytania + ostatni token** (`restore_positions=[...]`). Do szybkich prób użyj `layers=range(0, 48, 2)`.
+## Wyniki pomiarów
 
-## Do zrobienia
+- **Format utahnlp** (50 losowych przykładów z walidacji, passage ≤ 300 tokenów), dokładność: `pair` (para zdań HF) 0,80 · **`q_nl_p` 0,80** · `q_space_p` 0,78 · `labeled` 0,76 · `p_nl_q` 0,56. Model był trenowany z pytaniem **przed** passage. Wybrany `q_nl_p` (`"{q}?\n{passage}"`): ma najlepszą dokładność i da się go zapisać jako zwykły tekst. `artifacts/dominik/clf_formats.csv`.
+- **Screening na wszystkich 1639 kandydatach** (`screen_all_*.csv`; P bez przywracania, szum na encji w pytaniu):
 
-1. Moduł `boolq.py`: dane, formaty, `score_fn`, `trace_boolq(...)`.
-2. Sprawdzenie formatu utahnlp (dokładność na ok. 50 przykładach) i bazowej trafności gpt2-xl (P(Yes) vs P(No)).
-3. Tracing 8–10 przykładów × 2 modele × 3 strumienie. Wyniki zapisuj przez `out_dir=artifacts_dir("dominik")` (cache, nie liczysz dwa razy).
-4. Wykresy (`plot_trace_streams(results, key="p_yes")`, `plot_trace_grid(...)`), końcowe PNG do `dominik/figures/`.
-5. **Porównanie modeli** (gpt2-xl vs utahnlp) i **porównanie z pkt 2** (fakty Mikołaja). Wyniki Mikołaja wczytasz przez `load_trace_streams(artifacts_dir("mikolaj"), "<nazwa_faktu>")`. Do tego czasu możesz sam puścić Space Needle (`next_token_prob(tok, " Seattle")`), żeby mieć punkt odniesienia.
-6. Odpowiedzi na pytania pomocnicze:
-   - Dlaczego wzorce dla `boolq_gpt2-xl_seed-1` różnią się od gpt2-xl? Na czym polegają różnice? (np. dostrojenie całego modelu pod klasyfikację, głowica `score` na ostatnim tokenie, inne wejście z passage)
-   - Czym różnią się wzorce od tych z pkt 2? (pytanie tak/nie a przywołanie obiektu faktu; gdzie jest szczyt IE: ostatni token podmiotu czy ostatni token wejścia)
+  | | masa Yes+No | „Yes” | trafność | śr. clean `p_pred` | śr. spadek | spadek ≥ 0,1 |
+  |---|---|---|---|---|---|---|
+  | gpt2-xl 0-shot | 0,46 | 73% | 0,59 | 0,29 | 0,014 | 133 |
+  | gpt2-xl 2-shot | 0,81 | 48% | 0,53 | 0,50 | 0,020 | 92 |
+  | utahnlp (`q_nl_p`) | 1,00 | 63% | 0,79 | 0,96 | 0,081 | 270 |
 
-## Szkic
-
-```python
-from utils.infra import load_gpt2_xl, load_boolq_classifier, artifacts_dir
-from utils.tracing import find_token_positions, trace_all_streams
-from utils.tracing.plot import plot_trace_streams
-
-clf, tok = load_boolq_classifier()
-text = f"{passage}\n{question}?"                    # format ustalony w kroku 2
-noise = find_token_positions(tok, text, "Statue of Liberty", occurrence=1)  # wystąpienie w pytaniu
-q_start = len(tok(passage + "\n")["input_ids"])
-restore = list(range(q_start, len(tok(text)["input_ids"])))
-
-def clf_score(outputs):
-    p = outputs.logits[0].float().softmax(-1)
-    return {"p_yes": float(p[1]), "p_no": float(p[0])}
-
-results = trace_all_streams(clf, tok, text, noise, clf_score, restore_positions=restore,
-                            out_dir=artifacts_dir("dominik"), name="liberty__utahnlp")
-plot_trace_streams(results, key="p_yes")
-```
-
-Uwaga: gpt2-xl i klasyfikator to razem ok. 13 GB. Na Macu ładuj je po kolei (`del model; gc.collect(); torch.mps.empty_cache()`).
+  2-shot („Is Windows Movie Maker part of windows essentials? Yes”, „Is Elder Scrolls Online the same as skyrim? No”) poprawia format odpowiedzi, ale nie zależność od encji, więc zostaje 0-shot. Kryteria selekcji utahnlp spełnia 166 przykładów, z czego tylko 18 ma odpowiedź False.
+- **`compute_noise_level(clf)`** = 0,1447 (stała z notebooka: 0,1346).
+- Kandydaci: `find_entity` daje 1639 z 3270 pytań z walidacji.
+- **Wybrane przykłady** (6 True, 4 False): michigan, wcws, colombia, house_of_cards, house_of_reps, estonia (True); brazil, new_hampshire, ursa_major, mycosis (False). Kontrola z passage: colombia, brazil, estonia.
+- **Kontrola ziaren** (`seeds__*.csv`): u utahnlp TE dla `seed=1` wynosi 0,14–0,99, a średnio po 5 ziarnach 0,23–0,95; odchylenie wyniku zaszumionego sięga 0,5. U gpt2-xl TE dla `seed=1` wynosi od −0,20 do 0,22. Kontrola gpt2-xl z passage: `p_pred` 0,02–0,06, TE ≈ 0.
+- **Tracing** (`<przykład>__<model>__<strumień>.csv|json`): średni TE 0,83 (utahnlp) wobec 0,06 (gpt2-xl). Szczyt atencji u utahnlp przypada na warstwę ok. 18, u gpt2-xl ok. 31, a w faktach z pkt 2 ok. 30. Wnioski i odpowiedzi są w notebooku.
+- Czas: utahnlp ok. 20 min na przykład (długi passage), gpt2-xl kilka minut; łącznie ok. 5 h na RTX 5060. Uwaga: GNOME usypia laptopa mimo `systemd-inhibit`, a CUDA po wybudzeniu się zawiesza. Uruchamiać przez `gnome-session-inhibit --inhibit suspend:idle`.

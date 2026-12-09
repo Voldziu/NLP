@@ -1,0 +1,40 @@
+{
+  "text": "Question: Is the House of Representatives the same as Congress?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " the",
+    " House",
+    " of",
+    " Representatives",
+    " the",
+    " same",
+    " as",
+    " Congress",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    4,
+    5,
+    6
+  ],
+  "stream": "attention_output",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.2557612657546997,
+    "p_yes": 0.17324280738830566,
+    "p_no": 0.2557612657546997,
+    "p_yes_norm": 0.40382555372745016
+  },
+  "corrupted": {
+    "p_pred": 0.4558885395526886,
+    "p_yes": 0.09478385746479034,
+    "p_no": 0.4558885395526886,
+    "p_yes_norm": 0.17212385799279822
+  }
+}

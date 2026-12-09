@@ -1,0 +1,41 @@
+{
+  "text": "Question: Is Women's College World Series double elimination?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " Women",
+    "'s",
+    " College",
+    " World",
+    " Series",
+    " double",
+    " elimination",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "stream": "block_output",
+  "window": 1,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.4870326817035675,
+    "p_yes": 0.4870326817035675,
+    "p_no": 0.1861446350812912,
+    "p_yes_norm": 0.7234835006468566
+  },
+  "corrupted": {
+    "p_pred": 0.3245534300804138,
+    "p_yes": 0.3245534300804138,
+    "p_no": 0.388627827167511,
+    "p_yes_norm": 0.4550784625676002
+  }
+}
