@@ -10,6 +10,7 @@ Pliki:
 - [`run_pipeline.py`](run_pipeline.py): A3, trening SFT / DPO i generacje każdego etapu (cache w `artifacts/dominik/`),
 - [`math_report.py`](math_report.py): tabele, wykresy, test McNemara, spójność, materiały do ręcznej analizy,
 - [`probe_final_line.py`](probe_final_line.py): diagnostyka DPO 5K (log-prob linii `#### N`),
+- [`sft_start_loss.py`](sft_start_loss.py): brakujący punkt kroku 0 krzywych walidacyjnych SFT (model bazowy na `sft_val`),
 - [`manual_analysis.csv`](manual_analysis.csv): ręczne etykiety błędów (20 pytań × 4 etapy),
 - [`figures/`](figures/): krzywe uczenia i wykres accuracy,
 - [`dominik.ipynb`](dominik.ipynb): raport (tabele, wykresy, ręczna analiza, odpowiedzi),

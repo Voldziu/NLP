@@ -5,6 +5,7 @@ Used by `dominik.ipynb`; all heavy work (generation, training) is in `run_pipeli
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -79,9 +80,15 @@ def logs() -> dict[str, pd.DataFrame]:
 
 
 def sft_curves() -> Figure:
-    fig = plot_learning_curves(
-        {"SFT": logs()["SFT"]}, metrics=("loss", "mean_token_accuracy", "learning_rate"), ncols=3
-    )
+    """SFT curves; the step-0 validation point (base model, `sft_start_loss.py`) if measured."""
+    metrics = ("loss", "mean_token_accuracy", "learning_rate")
+    fig = plot_learning_curves({"SFT": logs()["SFT"]}, metrics=metrics, ncols=3)
+    start = stage_dir("sft") / "start_eval.json"
+    if start.exists():
+        base = json.loads(start.read_text())["base"]
+        for ax, m in zip(fig.axes[:2], metrics[:2], strict=True):
+            ax.plot(0, base[f"eval_{m}"], "o", color="C1", label="bazowy, krok 0 (eval)")
+            ax.legend()
     fig.suptitle("SFT: krzywe uczenia (linia przerywana: walidacja)")
     fig.tight_layout()
     return fig
