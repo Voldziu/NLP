@@ -1,0 +1,37 @@
+{
+  "text": "Question: Did Estonia used to be part of Russia?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Did",
+    " Estonia",
+    " used",
+    " to",
+    " be",
+    " part",
+    " of",
+    " Russia",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3
+  ],
+  "stream": "mlp_activation",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.22292719781398773,
+    "p_yes": 0.22292719781398773,
+    "p_no": 0.14811724424362183,
+    "p_yes_norm": 0.6008099638354786
+  },
+  "corrupted": {
+    "p_pred": 0.1716957688331604,
+    "p_yes": 0.1716957688331604,
+    "p_no": 0.2520509958267212,
+    "p_yes_norm": 0.40518484895329226
+  }
+}

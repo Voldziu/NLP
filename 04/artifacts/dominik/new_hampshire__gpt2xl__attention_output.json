@@ -1,0 +1,39 @@
+{
+  "text": "Question: Is there a seat belt law in New Hampshire?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " there",
+    " a",
+    " seat",
+    " belt",
+    " law",
+    " in",
+    " New",
+    " Hampshire",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    9,
+    10
+  ],
+  "stream": "attention_output",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.3029034435749054,
+    "p_yes": 0.3029034435749054,
+    "p_no": 0.11771569401025772,
+    "p_yes_norm": 0.7201370943650329
+  },
+  "corrupted": {
+    "p_pred": 0.2572769820690155,
+    "p_yes": 0.2572769820690155,
+    "p_no": 0.17972736060619354,
+    "p_yes_norm": 0.5887286622692197
+  }
+}
