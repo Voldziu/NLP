@@ -32,10 +32,12 @@ def all_scored() -> dict[tuple[str, str], pd.DataFrame]:
 
 
 def results_table(dfs: dict[tuple[str, str], pd.DataFrame]) -> pd.DataFrame:
-    """One row per (test set, stage) with all `summarize` metrics."""
+    """One row per (test set, stage) with all `summarize` metrics: GSM8K stages, then SVAMP."""
     rows = [
-        {"zbiór": SET_NAMES[t], "etap": STAGE_NAMES[s], **summarize(df)}
-        for (s, t), df in dfs.items()
+        {"zbiór": SET_NAMES[t], "etap": STAGE_NAMES[s], **summarize(dfs[s, t])}
+        for t in TEST_SETS
+        for s in STAGES
+        if (s, t) in dfs
     ]
     return pd.DataFrame(rows).set_index(["zbiór", "etap"])
 
