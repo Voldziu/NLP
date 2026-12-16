@@ -29,12 +29,23 @@ dependencies = [
     "langchain-core>=1.7.6",
     "pydantic-settings>=2.16.2",
     "faiss-cpu>=1.15.1",
+    "trl>=1.19.0",
+    "math-verify>=0.9.0",
+    "mlx-lm>=0.32.2 ; sys_platform == 'darwin'",
     "pyvene>=0.1.8",
     "plotnine>=0.15.3",
 ]
 
 [tool.uv.sources]
 pl-core-news-lg = { url = "https://github.com/explosion/spacy-models/releases/download/pl_core_news_lg-3.8.0/pl_core_news_lg-3.8.0-py3-none-any.whl" }
+torch = [
+    { index = "pytorch-cu132", marker = "sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [dependency-groups]
 dev = [

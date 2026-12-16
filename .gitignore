@@ -1,7 +1,6 @@
 .venv/
 models/
 .DS_Store
-data
 .vibe-wise/
 *.pyc
 # GPT-2 (lab02): adaptery i checkpointy poza repo
@@ -10,5 +9,9 @@ data
 # lab03: klucze API i osadzenia
 .env
 03/artifacts/rag/
+# lab05: modele, adaptery, generacje robocze
+05/artifacts/
+# pliki blokady Worda
+~$*
 # lab04: wyniki tracingu i sondowania (CSV, wykresy robocze)
 
