@@ -79,6 +79,19 @@ def ask[T: BaseModel](
     while True:
         try:
             out: dict[str, Any] = chain.invoke(messages)
+        except openai.LengthFinishReasonError as e:
+            # A reasoning model can spend the whole budget thinking and never answer:
+            # retry with a doubled budget, then give up (the label becomes NA).
+            error = f"{type(e).__name__}: {e}"
+            if parse_retries >= max_parse_retries:
+                break
+            parse_retries += 1
+            max_tokens *= 2
+            chain = _structured(model, schema, max_tokens)
+            continue
+        except openai.ContentFilterFinishReasonError as e:
+            error = f"{type(e).__name__}: {e}"
+            break
         except _TRANSIENT as e:
             error = f"{type(e).__name__}: {e}"
             if retries >= max_retries:
