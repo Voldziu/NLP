@@ -1,0 +1,38 @@
+{
+  "text": "Question: Did Colombia make it to the round of 16?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Did",
+    " Colombia",
+    " make",
+    " it",
+    " to",
+    " the",
+    " round",
+    " of",
+    " 16",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3
+  ],
+  "stream": "mlp_activation",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.46302393078804016,
+    "p_yes": 0.46302393078804016,
+    "p_no": 0.14536774158477783,
+    "p_yes_norm": 0.7610622429826792
+  },
+  "corrupted": {
+    "p_pred": 0.32280802726745605,
+    "p_yes": 0.32280802726745605,
+    "p_no": 0.17256519198417664,
+    "p_yes_norm": 0.6516461018121381
+  }
+}

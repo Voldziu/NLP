@@ -1,0 +1,40 @@
+{
+  "text": "Question: Is House of Cards based on the British series?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " House",
+    " of",
+    " Cards",
+    " based",
+    " on",
+    " the",
+    " British",
+    " series",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3,
+    4,
+    5
+  ],
+  "stream": "mlp_activation",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.34242871403694153,
+    "p_yes": 0.34242871403694153,
+    "p_no": 0.2509743571281433,
+    "p_yes_norm": 0.5770592210866361
+  },
+  "corrupted": {
+    "p_pred": 0.288191020488739,
+    "p_yes": 0.288191020488739,
+    "p_no": 0.2699083089828491,
+    "p_yes_norm": 0.5163794422788504
+  }
+}

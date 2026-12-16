@@ -1,0 +1,47 @@
+{
+  "text": "Question: Is Mycosis fungoides caused by a fungal infection?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Is",
+    " My",
+    "c",
+    "osis",
+    " fun",
+    "go",
+    "ides",
+    " caused",
+    " by",
+    " a",
+    " fun",
+    "gal",
+    " infection",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "stream": "mlp_activation",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.21581441164016724,
+    "p_yes": 0.21581441164016724,
+    "p_no": 0.16734662652015686,
+    "p_yes_norm": 0.5632472776364729
+  },
+  "corrupted": {
+    "p_pred": 0.2399144470691681,
+    "p_yes": 0.2399144470691681,
+    "p_no": 0.2671874165534973,
+    "p_yes_norm": 0.4731089831838766
+  }
+}

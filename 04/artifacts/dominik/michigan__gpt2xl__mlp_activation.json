@@ -1,0 +1,39 @@
+{
+  "text": "Question: Does Michigan have the stand-your-ground law?\nAnswer:",
+  "tokens": [
+    "Question",
+    ":",
+    " Does",
+    " Michigan",
+    " have",
+    " the",
+    " stand",
+    "-",
+    "your",
+    "-",
+    "ground",
+    " law",
+    "?",
+    "\n",
+    "Answer",
+    ":"
+  ],
+  "noised": [
+    3
+  ],
+  "stream": "mlp_activation",
+  "window": 10,
+  "noise_level": 0.13462981581687927,
+  "clean": {
+    "p_pred": 0.5350732803344727,
+    "p_yes": 0.5350732803344727,
+    "p_no": 0.13400249183177948,
+    "p_yes_norm": 0.7997200057058971
+  },
+  "corrupted": {
+    "p_pred": 0.31501683592796326,
+    "p_yes": 0.31501683592796326,
+    "p_no": 0.21031367778778076,
+    "p_yes_norm": 0.599654555947646
+  }
+}
