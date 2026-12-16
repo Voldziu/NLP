@@ -38,6 +38,8 @@ _MOTIV_RE = re.compile(
     r"because\s+(?:he|she|they)\s+(?:was|were|is|are)\s+(?P<mot>[a-zA-Z]+)\.?\s*$"
 )
 
+_ROOM_MENTION_RE = re.compile(r"\bto the (?P<room>[a-zA-Z]+)")
+
 _COREF_HYP_RE = re.compile(
     r"^(?P<prefix>.+?\b(?:is|was)\s+in\s+the)\s+(?P<room>[a-zA-Z][a-zA-Z\s]*?)\.?\s*$",
     flags=re.IGNORECASE,
@@ -98,6 +100,9 @@ def build_coreference_dataset(
 ) -> list[tuple[str, str]] | tuple[list[tuple[str, str]], list[dict[str, str]]]:
     """Buduje zbiór `(text, label)` dla zadania `compound-coreference` (tylko `label == 1`).
 
+    W metadanych `last_room` to ostatnie pomieszczenie wymienione w premisie
+    (do heurystyki „ostatni pokój” i podzbioru przykładów, w których ona zawodzi).
+
     Przykład transformacji (premisa + początek hipotezy):
         premise:    "John and Daniel went to the office. After that they went back to the kitchen."
         hypothesis: "John is in the kitchen."
@@ -121,7 +126,17 @@ def build_coreference_dataset(
         subject = prefix.split()[0]
         text = f"{premise} {prefix}"
         examples.append((text, room))
-        meta.append({"name": subject, "room": room, "premise": premise, "hypothesis": hyp})
+        mentions = _ROOM_MENTION_RE.findall(premise)
+        last_room = _normalize_room_label(mentions[-1]) if mentions else ""
+        meta.append(
+            {
+                "name": subject,
+                "room": room,
+                "last_room": last_room,
+                "premise": premise,
+                "hypothesis": hyp,
+            }
+        )
 
     if return_metadata:
         return examples, meta
@@ -173,6 +188,43 @@ def dataset_stats(
     }
 
 
+MOTIV_SLOTS = ("imię₁", "is", "motywacja", ".", "imię₂", "will", "go", "to", "the")
+"""Sloty szablonu `<imię> is <motywacja>. <imię> will go to the` (ostatni token każdego slotu)."""
+
+
+def motivation_slot_indices(tok: Any, meta: Sequence[dict[str, str]]) -> np.ndarray:
+    """Zwraca macierz (N, len(MOTIV_SLOTS)) indeksów tokenów dla slotów szablonu motivations.
+
+    Imiona i motywacje mają różną liczbę tokenów (np. `Sum|it`, ` thirst|y`), więc pozycje
+    liczone od końca nie mają stałego znaczenia. Dla każdego slotu bierzemy jego ostatni
+    token, wyznaczony z długości tokenizacji prefiksu szablonu.
+    """
+    rows = []
+    for m in meta:
+        name, mot = m["name"], m["motivation"]
+        text = f"{name} is {mot}. {name} will go to the"
+        ids = tok.encode(text, add_special_tokens=False)
+        prefixes = [
+            f"{name}",
+            f"{name} is",
+            f"{name} is {mot}",
+            f"{name} is {mot}.",
+            f"{name} is {mot}. {name}",
+            f"{name} is {mot}. {name} will",
+            f"{name} is {mot}. {name} will go",
+            f"{name} is {mot}. {name} will go to",
+            text,
+        ]
+        idx = []
+        for prefix in prefixes:
+            pre_ids = tok.encode(prefix, add_special_tokens=False)
+            if ids[: len(pre_ids)] != pre_ids:
+                raise ValueError(f"Tokenizacja prefiksu {prefix!r} nie jest prefiksem {text!r}.")
+            idx.append(len(pre_ids) - 1)
+        rows.append(idx)
+    return np.asarray(rows, dtype=np.int64)
+
+
 def make_position_labels(
     tok: Any,
     sample_text: str,
@@ -201,24 +253,51 @@ def _ensure_pad_token(tok: Any) -> None:
         tok.pad_token = tok.eos_token
 
 
+def _block_outputs(model: torch.nn.Module, enc: Any) -> list[torch.Tensor]:
+    """Zwraca `block_output` (B, T, D) każdej warstwy w jednym przebiegu.
+
+    Aktywacje łapiemy forward-hookami na blokach `model.gpt_neox.layers[i]` (to samo miejsce,
+    co komponent `block_output` w `pv.CollectIntervention`). Nie używamy `output_hidden_states`,
+    bo w `GPTNeoXModel` ostatni element `hidden_states` jest już po `final_layer_norm`,
+    a po owinięciu modelu przez pyvene transformers 5 przestaje zwracać pośrednie stany.
+    """
+    blocks: dict[int, torch.Tensor] = {}
+
+    def _make_hook(i: int):
+        def _hook(_module: torch.nn.Module, _args: Any, output: Any) -> None:
+            blocks[i] = output[0] if isinstance(output, tuple) else output
+
+        return _hook
+
+    layers = model.gpt_neox.layers
+    handles = [layer.register_forward_hook(_make_hook(i)) for i, layer in enumerate(layers)]
+    try:
+        model(**enc)
+    finally:
+        for h in handles:
+            h.remove()
+    return [blocks[i] for i in range(len(layers))]
+
+
 def _collect_all_hidden_states(
     model: torch.nn.Module,
     tok: Any,
     texts: Sequence[str],
     layers: Sequence[int],
-    positions: Sequence[int],
+    positions: Sequence[Any],
     batch_size: int = 32,
-) -> dict[tuple[int, int], np.ndarray]:
-    """Zbiera aktywacje `block_output` przez `output_hidden_states=True` w jednym przebiegu.
+    token_indices: np.ndarray | None = None,
+) -> dict[tuple[int, Any], np.ndarray]:
+    """Zbiera aktywacje `block_output` (hooki na blokach) w jednym przebiegu modelu.
 
-    Używamy right-paddingu z maską uwagi (`attention_mask`) i indeksujemy rzeczywistą
-    długość każdej sekwencji `L_i + pos` (dla `pos < 0`). Dzięki masce przyczynowej
-    w modelach autoregresyjnych reprezentacje tokenów nie-paddingowych są identyczne
+    Dwa tryby wyboru tokenów:
+    - `token_indices is None`: `positions` to indeksy liczone od końca (np. `-1` = ostatni token);
+      przy right-paddingu indeksujemy `L_i + pos` (rzeczywista długość sekwencji),
+    - `token_indices` (N, P): bezwzględne indeksy tokenów dla każdego przykładu, a `positions`
+      to P kluczy (np. nazwy slotów szablonu), pod którymi zapisujemy aktywacje.
+
+    Dzięki masce przyczynowej reprezentacje tokenów nie-paddingowych są identyczne
     jak przy pojedynczym przebiegu bez paddingu.
-
-    W `GPTNeoXForCausalLM` (`EleutherAI/pythia-70m`):
-    - `hidden_states[0]` to wejściowe embeddingi,
-    - `hidden_states[layer + 1]` to wyjście bloku `layer` (`block_output`).
     """
     _ensure_pad_token(tok)
     orig_padding_side = tok.padding_side
@@ -227,7 +306,15 @@ def _collect_all_hidden_states(
     device = next(model.parameters()).device
     model.eval()
 
-    buffers: dict[tuple[int, int], list[np.ndarray]] = {
+    if token_indices is not None:
+        token_indices = np.asarray(token_indices)
+        if token_indices.shape != (len(texts), len(positions)):
+            raise ValueError(
+                f"token_indices ma kształt {token_indices.shape}, "
+                f"oczekiwano {(len(texts), len(positions))}."
+            )
+
+    buffers: dict[tuple[int, Any], list[np.ndarray]] = {
         (layer, pos): [] for layer in layers for pos in positions
     }
 
@@ -242,23 +329,30 @@ def _collect_all_hidden_states(
                     truncation=True,
                 ).to(device)
                 lengths = enc["attention_mask"].sum(dim=1)  # (B,)
-                min_len = int(lengths.min().item())
-                neg_positions = [p for p in positions if p < 0]
-                required_len = max(abs(p) for p in neg_positions) if neg_positions else 0
-                if min_len < required_len:
-                    raise ValueError(
-                        f"Najkrótsza sekwencja ma długość {min_len} tokenów, "
-                        f"a wymagane są pozycje {list(positions)}."
-                    )
+                if token_indices is None:
+                    min_len = int(lengths.min().item())
+                    neg_positions = [p for p in positions if p < 0]
+                    required_len = max(abs(p) for p in neg_positions) if neg_positions else 0
+                    if min_len < required_len:
+                        raise ValueError(
+                            f"Najkrótsza sekwencja ma długość {min_len} tokenów, "
+                            f"a wymagane są pozycje {list(positions)}."
+                        )
 
-                out = model(**enc, output_hidden_states=True)
-                hidden_states = out.hidden_states  # tuple długości num_layers + 1
+                blocks = _block_outputs(model, enc)
                 batch_idx = torch.arange(len(batch_texts), device=device)
 
                 for layer in layers:
-                    h = hidden_states[layer + 1]  # (B, T, D)
-                    for pos in positions:
-                        tok_idx = lengths + pos if pos < 0 else torch.full_like(lengths, pos)
+                    h = blocks[layer]  # (B, T, D)
+                    for j, pos in enumerate(positions):
+                        if token_indices is not None:
+                            tok_idx = torch.as_tensor(
+                                token_indices[start : start + len(batch_texts), j], device=device
+                            )
+                        elif pos < 0:
+                            tok_idx = lengths + pos
+                        else:
+                            tok_idx = torch.full_like(lengths, pos)
                         vecs = h[batch_idx, tok_idx].detach().float().cpu().numpy()
                         buffers[(layer, pos)].append(vecs)
     finally:
@@ -307,7 +401,8 @@ def _collect_layer_pyvene(
                     unit_pos = [int(l.item() + pos) if pos < 0 else int(pos) for l in lengths]
                     collected = pv_model(
                         base=enc,
-                        unit_locations={"base": [[u] for u in unit_pos]},
+                        # format pyvene: [interwencje][przykłady w batchu][pozycje]
+                        unit_locations={"base": [[[u] for u in unit_pos]]},
                     )[0][1][0]
                     vecs = collected.squeeze(1).detach().float().cpu().numpy()
                     buffers[pos].append(vecs)
@@ -332,7 +427,7 @@ def collect_activations(
     Parametry
     ---------
     backend:
-        - `"hidden_states"` (domyślny): używa `output_hidden_states=True`, szybki i bez dodatkowych zależności.
+        - `"hidden_states"` (domyślny): forward-hooki na blokach, wszystkie warstwy w jednym przebiegu.
         - `"pyvene"`: używa `pv.CollectIntervention` na `block_output` (jak w `Probing_Gender.ipynb`).
 
     Zwraca
@@ -354,15 +449,26 @@ def collect_all_activations(
     tok: Any,
     texts: Sequence[str],
     layers: Sequence[int] | None = None,
-    positions: Sequence[int] = (-6, -5, -4, -3, -2, -1),
+    positions: Sequence[Any] = (-6, -5, -4, -3, -2, -1),
     *,
+    token_indices: np.ndarray | None = None,
     batch_size: int = 32,
-) -> dict[tuple[int, int], np.ndarray]:
-    """Zbiera aktywacje dla wszystkich podanych par `(layer, pos)` w jednym przebiegu modelu."""
+) -> dict[tuple[int, Any], np.ndarray]:
+    """Zbiera aktywacje dla wszystkich podanych par `(layer, pos)` w jednym przebiegu modelu.
+
+    Bez `token_indices` pozycje liczone są od końca. Z `token_indices` (N, P) `positions`
+    to nazwy kolumn (np. slotów szablonu), a indeksy tokenów są osobne dla każdego przykładu.
+    """
     if layers is None:
         layers = list(range(model.config.num_hidden_layers))
     return _collect_all_hidden_states(
-        model, tok, texts, layers=layers, positions=positions, batch_size=batch_size
+        model,
+        tok,
+        texts,
+        layers=layers,
+        positions=positions,
+        batch_size=batch_size,
+        token_indices=token_indices,
     )
 
 
@@ -376,7 +482,7 @@ def train_probe(
     X_test: np.ndarray,
     y_test: Sequence[str],
     *,
-    C: float = 0.1,
+    C: float = 1.0,
     max_iter: int = 1000,
     seed: int = 42,
 ) -> dict[str, Any]:
@@ -438,10 +544,12 @@ def run_probing_grid(
     acts_test: dict[tuple[int, int], np.ndarray],
     y_test: Sequence[str],
     layers: Sequence[int],
-    positions: Sequence[int],
+    positions: Sequence[Any],
     *,
     y_train_ctrl: Sequence[str] | None = None,
     y_test_ctrl: Sequence[str] | None = None,
+    test_subsets: dict[str, np.ndarray] | None = None,
+    subset_ref_labels: Sequence[str] | None = None,
     C: float = 1.0,
     max_iter: int = 1000,
     seed: int = 42,
@@ -451,8 +559,15 @@ def run_probing_grid(
     Kolumna `pos` przyjmuje indeksy `0 .. len(positions)-1` (odpowiadające kolejności
     w `positions`, np. od `-6` do `-1`), co gwarantuje spójne mapowanie na `pos_labels`
     w `utils.plot.plot_layer_position_heatmap`. Oryginalny indeks względny zapisany jest
-    w `rel_pos`.
+    w `rel_pos` (liczba od końca albo nazwa slotu szablonu).
+
+    `test_subsets` ({nazwa: maska bool na zbiorze testowym}) dodaje kolumny `acc_<nazwa>`
+    (dokładność tej samej sondy na podzbiorze). Z `subset_ref_labels` dochodzi też
+    `ref_rate_<nazwa>`: odsetek predykcji równych etykiecie referencyjnej (np. ostatniemu
+    pokojowi z premisy), czyli jak często sonda idzie za heurystyką.
     """
+    y_test_arr = np.asarray(y_test)
+    ref_arr = np.asarray(subset_ref_labels) if subset_ref_labels is not None else None
     rows: list[dict[str, Any]] = []
     for layer in layers:
         for pos_idx, rel_pos in enumerate(positions):
@@ -468,10 +583,16 @@ def run_probing_grid(
             row: dict[str, Any] = {
                 "layer": int(layer),
                 "pos": int(pos_idx),
-                "rel_pos": int(rel_pos),
+                "rel_pos": rel_pos,
                 "acc": res["acc"],
                 "f1_macro": res["f1_macro"],
             }
+            for name, mask in (test_subsets or {}).items():
+                mask = np.asarray(mask, dtype=bool)
+                pred = np.asarray(res["y_pred"])[mask]
+                row[f"acc_{name}"] = float(np.mean(pred == y_test_arr[mask]))
+                if ref_arr is not None:
+                    row[f"ref_rate_{name}"] = float(np.mean(pred == ref_arr[mask]))
             if y_train_ctrl is not None and y_test_ctrl is not None:
                 ctrl_res = train_probe(
                     acts_train[(layer, rel_pos)],
@@ -485,6 +606,45 @@ def run_probing_grid(
                 row["control_acc"] = ctrl_res["acc"]
                 row["selectivity"] = res["acc"] - ctrl_res["acc"]
             rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def run_group_cv_grid(
+    acts: dict[tuple[int, Any], np.ndarray],
+    y: Sequence[str],
+    groups: Sequence[str],
+    layers: Sequence[int],
+    positions: Sequence[Any],
+    *,
+    C: float = 1.0,
+    max_iter: int = 1000,
+    seed: int = 42,
+) -> pd.DataFrame:
+    """Walidacja krzyżowa „leave-one-group-out” (np. Leave-One-Name-Out) dla każdej pary `(layer, pos)`.
+
+    Predykcje ze wszystkich foldów są łączone, a `acc` i `f1_macro` liczone na całości.
+    Grupa testowa (np. imię) nigdy nie występuje w treningu sondy.
+    """
+    y_arr = np.asarray(y)
+    g_arr = np.asarray(groups)
+    rows: list[dict[str, Any]] = []
+    for layer in layers:
+        for pos_idx, pos in enumerate(positions):
+            X = acts[(layer, pos)]
+            pred = np.empty_like(y_arr)
+            for held_out in sorted(set(g_arr)):
+                te = g_arr == held_out
+                res = train_probe(X[~te], y_arr[~te], X[te], y_arr[te], C=C, max_iter=max_iter, seed=seed)
+                pred[te] = res["y_pred"]
+            rows.append(
+                {
+                    "layer": int(layer),
+                    "pos": int(pos_idx),
+                    "rel_pos": pos,
+                    "acc": float(accuracy_score(y_arr, pred)),
+                    "f1_macro": float(f1_score(y_arr, pred, average="macro", zero_division=0)),
+                }
+            )
     return pd.DataFrame(rows)
 
 
@@ -595,7 +755,7 @@ def evaluate_logit_lens(
     y_test: Sequence[str],
     candidate_labels: Sequence[str],
     layers: Sequence[int],
-    pos: int = -1,
+    pos: Any = -1,
 ) -> pd.DataFrame:
     """Logit Lens na ostatniej pozycji: rzutuje `block_output` każdej warstwy przez
     `final_layer_norm` + `embed_out` modelu Pythia i mierzy constrained accuracy.
@@ -617,8 +777,7 @@ def evaluate_logit_lens(
                 dtype=next(lm_head.parameters()).dtype,
                 device=device,
             )
-            if layer < model.config.num_hidden_layers - 1:
-                h = final_ln(h)
+            h = final_ln(h)  # block_output każdej warstwy (także ostatniej) jest przed final_layer_norm
             logits = lm_head(h)  # (N, V)
             cand_preds = logits[:, cand_ids].argmax(dim=-1).cpu().tolist()
             pred_labels = [cand_list[idx] for idx in cand_preds]
@@ -669,22 +828,30 @@ def summarize_task(
     df: pd.DataFrame,
     pos_labels: Sequence[str],
     ntp: dict[str, Any] | None = None,
+    *,
+    last_pos: Any = -1,
+    eval_name: str = "test",
 ) -> dict[str, Any]:
-    """Tworzy wiersz zbiorczej tabeli wyników dla porównania obu zadań."""
+    """Tworzy wiersz zbiorczej tabeli wyników dla porównania obu zadań.
+
+    `last_pos` to klucz ostatniego tokenu w `rel_pos` (`-1` albo nazwa slotu, np. `"the"`),
+    `eval_name` opisuje, na czym liczono dokładność (np. `"test"` albo `"LONO"`).
+    """
     best_row = df.loc[df["acc"].idxmax()]
     best_pos_label = pos_labels[int(best_row["pos"])].replace("\n", " ")
-    last_pos_df = df[df["rel_pos"] == -1]
+    last_pos_df = df[df["rel_pos"] == last_pos]
     best_last_row = last_pos_df.loc[last_pos_df["acc"].idxmax()]
 
     summary: dict[str, Any] = {
         "Zadanie": task_name,
         "N train / test": f"{stats['n_train']} / {stats['n_test']}",
+        "Ewaluacja sondy": eval_name,
         "Klasy": stats["n_classes"],
         "Baseline (maj.)": round(stats["majority_acc"], 4),
         "Best Probe Acc": round(float(best_row["acc"]), 4),
         "Best Probe F1": round(float(best_row["f1_macro"]), 4),
         "Best (warstwa, poz.)": f"L{int(best_row['layer'])}, {best_pos_label}",
-        "Best Acc @ pos=-1": f"{best_last_row['acc']:.4f} (L{int(best_last_row['layer'])})",
+        "Best Acc @ ostatni token": f"{best_last_row['acc']:.4f} (L{int(best_last_row['layer'])})",
     }
     if "selectivity" in df.columns:
         summary["Selectivity @ best"] = round(float(best_row["selectivity"]), 4)
